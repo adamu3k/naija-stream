@@ -1,0 +1,15 @@
+# Only the files listed here can be added. Keys, settings, backups, recordings and downloads stay out.
+/*
+!/.gitignore
+!/.gitattributes
+!/.github
+!/README.md
+!/LICENSE
+!/THIRD-PARTY.md
+!/app
+!/assets
+!/overlays
+!/tests
+/app/windows/parts
+__pycache__
+*.bak*

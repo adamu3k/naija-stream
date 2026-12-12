@@ -1,0 +1,77 @@
+[
+ {
+  "file": "aitum-multistream-windows-programdata.zip",
+  "sha256": "079d9e8edccdcb224a7eee7358a156218399671ed7b0c94623678db0b7e976f0",
+  "url": "https://github.com/Aitum/obs-aitum-multistream/releases/download/1.0.10/aitum-multistream-windows-programdata.zip"
+ },
+ {
+  "file": "move-transition-3.2.2-windows-programdata.zip",
+  "sha256": "7bcb01784ee568a6d94f5687a641dccd2a1553476446bb19a3f76fab1a55292a",
+  "url": "https://github.com/exeldro/obs-move-transition/releases/download/3.2.2/move-transition-3.2.2-windows-programdata.zip"
+ },
+ {
+  "file": "obs-advanced-masks-1.6.1-windows-x64.zip",
+  "sha256": "01461323311160438db2c45abe6da916775c55d264f06efa8f11c20d3b5d904e",
+  "url": "https://github.com/FiniteSingularity/obs-advanced-masks/releases/download/v1.6.1/obs-advanced-masks-1.6.1-windows-x64.zip"
+ },
+ {
+  "file": "obs-composite-blur-1.6.1-windows-x64.zip",
+  "sha256": "65dfa54db99cfb04df669223455831497649a4ac7c1f534f8b2474e1716969b6",
+  "url": "https://github.com/FiniteSingularity/obs-composite-blur/releases/download/v1.6.1/obs-composite-blur-1.6.1-windows-x64.zip"
+ },
+ {
+  "file": "obs-shaderfilter-2.6.1-windows.zip",
+  "sha256": "bdb5af0c8d6afb9b488a0dd4235a26786c221fb01d9082786e51aceb0deae37d",
+  "url": "https://github.com/exeldro/obs-shaderfilter/releases/download/2.6.1/obs-shaderfilter-2.6.1-windows.zip"
+ },
+ {
+  "file": "python-3.14.11-embed-amd64.zip",
+  "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+  "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+ },
+ {
+  "file": "replay-source-1.8.2-windows.zip",
+  "sha256": "7c1d3a740a77d89be5177ffde7028e04991dc6a3d1e43de2d47b15ecaaa492a4",
+  "url": "https://github.com/exeldro/obs-replay-source/releases/download/1.8.2/replay-source-1.8.2-windows.zip"
+ },
+ {
+  "file": "source-record-0.5.0-windows-OBS33.zip",
+  "sha256": "76dace28442d8cbcd41635b2f9833ae26d16ee4886e49875728ae364f8436443",
+  "url": "https://github.com/exeldro/obs-source-record/releases/download/0.5.0/source-record-0.5.0-windows-OBS33.zip"
+ },
+ {
+  "file": "vertical-canvas-windows-programdata.zip",
+  "sha256": "52b58da44982e8b57243d762a748027baec0d7a47b8f1c9ffa50022bbca52fd6",
+  "url": "https://github.com/Aitum/obs-vertical-canvas/releases/download/1.6.9/vertical-canvas-windows-programdata.zip"
+ },
+ {
+  "file": "sherpa_onnx-2.0.4-cp314-cp314-win_amd64.whl",
+  "sha256": "750c9ebaddfb3de27e27dd78385d8a0dea9f8c333f4678e8aa05f959150983f5",
+  "url": "https://files.pythonhosted.org/packages/f1/4c/fe3f65b1b81153c3d986c2216cb30830baa1a1ba23546282e54937b5f57b/sherpa_onnx-2.0.4-cp314-cp314-win_amd64.whl"
+ },
+ {
+  "file": "sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl",
+  "sha256": "c4ae7a06bedc35b52f1278c2dbddd5d33758ae0573a11357bcf87577c8502574",
+  "url": "https://files.pythonhosted.org/packages/17/1c/c257f40d17c228c627961f7d65fbb2aa4397c7393cb6779b99eeb32f9947/sherpa_onnx_core-2.0.4-py3-none-win_amd64.whl"
+ },
+ {
+  "file": "numpy-2.5.5-cp314-cp314-win_amd64.whl",
+  "sha256": "20145b11776d2f7570cd61351b156a51d3a341822282095baa819d87272bc710",
+  "url": "https://files.pythonhosted.org/packages/74/e2/494516771374b43060c1b778b371cba53d576abd3aee1275eecd73896e3b/numpy-2.5.5-cp314-cp314-win_amd64.whl"
+ },
+ {
+  "file": "sounddevice-0.5.6-py3-none-win_amd64.whl",
+  "sha256": "7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4",
+  "url": "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl"
+ },
+ {
+  "file": "cffi-2.1.1-cp314-cp314-win_amd64.whl",
+  "sha256": "3222ba5d678f80a030e6afbcc33dc1ae5cb45facabb61cee2c7016b8432fde48",
+  "url": "https://files.pythonhosted.org/packages/a7/06/1c3e01e3ba14c39f6d10bfbac52753b7e22259e38088e5cfe1d704918690/cffi-2.1.1-cp314-cp314-win_amd64.whl"
+ },
+ {
+  "file": "pycparser-3.12-py3-none-any.whl",
+  "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+  "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl"
+ }
+]

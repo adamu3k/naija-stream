@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Background music</title><style>html,body{background:transparent;margin:0}</style>
+<script src="/common.js" data-also="music"></script><script>
+// Plays inside OBS only. The Music tab in the dock is the remote control.
+const a=new Audio();a.preload='auto';let M=null,files=[],cur='',bag=[],fade=0,bad=0;
+const url=f=>'/music/'+encodeURIComponent(f),nice=f=>f.replace(/\.[^.]+$/,'');
+const vol=()=>(M?M.volume/100:0)**2;
+function to(v,ms,then){clearInterval(fade);const s=a.volume,t=performance.now();fade=setInterval(()=>{const k=Math.min(1,(performance.now()-t)/ms);a.volume=Math.max(0,Math.min(1,s+(v-s)*k));if(k===1){clearInterval(fade);then?.()}},40)}
+const tell=()=>post('/api/music/now',{title:cur?nice(cur):'',file:cur,at:Math.round(a.currentTime||0),length:Math.round(a.duration||0)}).catch(()=>{});
+function start(f){if(!f)return;cur=f;a.src=url(f);a.volume=0;a.play().then(()=>{bad=0;to(vol(),900);tell()}).catch(e=>{if(e.name!=='AbortError')fail()})}
+function fail(){if(++bad<files.length+1)setTimeout(()=>start(next()),600)}      // skip a broken file, but never spin forever
+function next(by=1){if(!files.length)return'';if(M.shuffle&&by>0){bag=bag.filter(f=>files.includes(f)&&f!==cur);if(!bag.length)bag=files.filter(f=>f!==cur).sort(()=>Math.random()-.5);return bag.pop()||files[0]}
+  const i=files.indexOf(cur);return files[(i+by+files.length)%files.length]}
+a.onended=()=>M?.on&&start(next());a.onerror=()=>a.src&&M?.on&&fail();setInterval(()=>M?.on&&!a.paused&&tell(),5000);
+onEvent(d=>{if(d.type!=='music')return;const was=M;M=d.music;files=d.files;
+  if(!M.on||!files.length){if(!a.paused)to(0,700,()=>a.pause());return}
+  if(d.cmd==='next')return start(next());if(d.cmd==='prev')return start(a.currentTime>4?cur:next(-1));
+  if(d.cmd==='play'&&M.file&&files.includes(M.file)&&M.file!==cur)return start(M.file);
+  if(!cur||!files.includes(cur))return start(files.includes(M.file)?M.file:next());
+  if(a.paused)return a.play().then(()=>to(vol(),700));if(!was||was.volume!==M.volume)to(vol(),250)});
+</script></html>

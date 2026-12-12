@@ -1,0 +1,12 @@
+@font-face{font-family:Saira;src:url(/fonts/Saira.ttf);font-weight:100 900;font-stretch:50% 125%}
+@font-face{font-family:MrDafoe;src:url(/fonts/MrDafoe.ttf)}
+@font-face{font-family:Urbanist;src:url(/fonts/Urbanist.ttf);font-weight:100 900}
+@font-face{font-family:Newsreader;src:url(/fonts/Newsreader.ttf);font-weight:200 800}
+@font-face{font-family:ShareTechMono;src:url(/fonts/ShareTechMono.ttf)}
+@font-face{font-family:NotoSans;src:url(/fonts/NotoSans.ttf);font-weight:100 900}
+:root{--accent:#12B76A;--a2:#FFC21A;--ink:#10142F;--ink2:#1B2150;--cloth:#F3EFE4;--soft:#AEB6DE;--ui:Saira}
+*{box-sizing:border-box;margin:0}
+html,body{width:100%;height:100%;overflow:hidden;background:transparent;color:var(--cloth);font-family:var(--ui),NotoSans,sans-serif;font-feature-settings:"tnum"}
+.abs{position:absolute}
+.disp{font-weight:850;font-stretch:72%;line-height:.88;letter-spacing:-.012em}
+body.church{--ui:Urbanist}body.church .disp{font-weight:800;line-height:.98;letter-spacing:-.025em}

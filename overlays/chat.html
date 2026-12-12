@@ -1,0 +1,9 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Chat</title><link rel="stylesheet" href="/base.css">
+<style>#c{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:18px;gap:10px;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 12%)}
+.m{font-size:25px;line-height:1.25;font-weight:600;overflow-wrap:anywhere;background:color-mix(in srgb,var(--ink2) 92%,transparent);padding:10px 16px 11px;border-left:6px solid var(--c);border-radius:0 12px 12px 0;width:fit-content;max-width:100%;animation:a .45s cubic-bezier(.16,1,.3,1)}.m b{display:block;font-weight:800;font-stretch:85%;font-size:20px;color:var(--c)}.m img{height:1.3em;vertical-align:middle}
+.big .m{font-size:38px;padding:14px 24px}.big .m b{font-size:28px}@keyframes a{from{opacity:0;transform:translateX(-60px)}}</style>
+<div id="c"></div><script src="/common.js"></script><script src="/twitch.js"></script><script>
+const game=Q.get('game')||'variety';if(innerWidth>600)document.body.classList.add('big');onState(()=>theme(game));
+const add=(u,t,c)=>{const m=el('div','m');m.style.setProperty('--c',c);m.append(el('b','',u),document.createTextNode(t));const q=document.getElementById('c');q.append(m);while(q.children.length>30)q.firstChild.remove()};onChat(add);
+onEvent(e=>{if(e.type==='chat')add(String(e.who),String(e.text),COLORS[Math.floor(Math.random()*COLORS.length)])});
+</script></html>

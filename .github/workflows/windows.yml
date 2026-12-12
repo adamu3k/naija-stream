@@ -1,0 +1,57 @@
+name: Windows installer
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with: { python-version: "3.14" }
+      - name: Test verse finding
+        run: python -X utf8 tests/test_heard.py
+      - name: Build the package
+        run: python -X utf8 app/windows/make.py --keep
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $m = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $m)) { choco install nsis -y --no-progress }
+          & $m app\windows\installer.nsi
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install OBS
+        shell: pwsh
+        run: choco install obs-studio -y --no-progress
+      - name: Run the installer without questions
+        shell: pwsh
+        run: |
+          $p = Start-Process Windows\Naija-Stream-Setup.exe -ArgumentList "/S" -Wait -PassThru
+          "Installer finished with code $($p.ExitCode)"
+          if ($p.ExitCode) { exit 1 }
+      - name: Check the installed copy
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s.SetOutputToWaveFile("$env:RUNNER_TEMP\voice.wav")
+          $s.Speak("Please open your Bible to John chapter three verse sixteen. For God so loved the world that he gave his only begotten son.")
+          $s.Dispose()
+          & "$env:USERPROFILE\Streaming\python\python.exe" -X utf8 tests\win_check.py "$env:RUNNER_TEMP\voice.wav"
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Naija-Stream-Windows
+          path: |
+            Windows/Naija-Stream-Setup.exe
+            Windows/Naija-Stream-Windows.zip
+      - name: Add the files to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create $env:GITHUB_REF_NAME Windows/Naija-Stream-Setup.exe Windows/Naija-Stream-Windows.zip --title "Naija Stream $env:GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+"""Naija Stream control server. Serves overlays and drives OBS. Listens on this computer only."""
+import base64, glob, hashlib, json, os, queue, shutil, struct, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlparse
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import av, design, ears, heard, lyrics, plat, re, scripture
+from obsws import OBS, OBSError
+ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
+PLUG = plat.PLUGIN_CONFIG
+DEFAULT = dict(
+  name="Your Channel", topic="", twitch="", youtube="", tiktok="", kick="", instagram="", x="",
+  countdown=300, motion=True, confetti=True, sound=True, frame="neon", accents={},
+  text_starting="We go live now now", text_now="Now now", text_brb="I dey come", sub_brb="Small break. No go anywhere.",
+  text_ending="Thank you, my people", sub_ending="Follow so you no go miss the next one.",
+  text_lobby="Next match dey load", text_replay="Instant replay", text_slowmo="Slow motion", text_highlights="Best moments",
+  text_win="We don win!", text_socials="Follow me", text_goals="Today's goals", text_chat="Make we gist", sub_chat="Live chat",
+  vs=dict(a="Home", b="Away", sa="0", sb="0", label="First to 3"),
+  goals=[dict(label="Followers", now=0, target=100), dict(label="Subscribers", now=0, target=20)],
+  hypes=["E choke!", "Goal!", "Wahala!", "God when?", "No gree for anybody"],
+  alerts_url="", chat_url="", record_with_stream=True, go_vertical=True, twitch_clean=True,
+  platforms=["https://studio.youtube.com", "https://dashboard.twitch.tv/stream-manager", "https://kick.com/dashboard/stream",
+             "https://www.facebook.com/live/producer", "https://www.tiktok.com/live/producer"])
+DEFAULT["listen"] = dict(min=45, auto=0, songs=True, version="kjv", device="")      # accuracy in percent; auto 0 = never by itself
+DEFAULT["music"] = dict(on=False, volume=40, shuffle=True, duck=True, file="")
+DEFAULT["devices"] = {}                  # cameras and sound you picked; used in every scene collection
+DEFAULT["studio"] = dict(
+  bug=True,
+  church=dict(name="Your Church", service="Sunday Service", series="", topic="Sermon title", preacher="Pastor's name", start="Service starts soon", now="We are live",
+    welcome="Welcome to church", **{"break": "We will be right back"}, break_line="Stay with us. The service continues shortly.", end="Thank you for worshipping with us", end_line="God bless you. See you next service.",
+    announce="Announcements", talk="In conversation", prayer="Let us pray", prayer_line="Send your prayer request in the chat.", testimony="Testimony time", chat="Church family", chat_line="Live chat"),
+  people=[dict(name="Pastor's name", role="Lead Pastor"), dict(name="Worship leader", role="Worship Team"), dict(name="Guest speaker", role="Special Guest")],
+  lower=dict(i=0, style="capsule", secs=12),
+  ticker=dict(label="News", text="Welcome. Thank you for joining us live.\nShare this stream with a friend.", style="dark", speed=120),
+  verse=dict(q="John 3:16", v="kjv", ref="John 3:16", text="For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.", version="KJV"),
+  songs=[dict(title="Amazing Grace", text="Amazing grace! how sweet the sound\nThat saved a wretch like me!\n\nI once was lost, but now am found,\nWas blind, but now I see.\n\n'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\n\nHow precious did that grace appear\nThe hour I first believed!")],
+  song=dict(i=0, slide=0, style="clean"),
+  notes=dict(title="Main point", lines="First point\nSecond point\nThird point"),
+  quote=dict(text="Write a quote from the message here.", by="Pastor's name"),
+  giving=dict(title="Give", line="Thank you for giving", link="", items=[dict(k="Mobile money", v=""), dict(k="Bank transfer", v=""), dict(k="USSD code", v=""), dict(k="Merchant ID", v=""), dict(k="Website", v="")]),
+  announce=dict(title="Midweek service", when="Wednesday, 6:30 PM", text="Join us in person or online."),
+  cues=[])
+SECRET = ("alerts_url", "chat_url", "devices")   # never sent to overlays
+lock = threading.RLock(); clients = []      # (queue, topics)
+replay_lock = threading.Lock()
+
+def load():
+    s = json.loads(json.dumps(DEFAULT))
+    try: s.update(json.load(open(CONF, encoding="utf-8")))
+    except FileNotFoundError: pass
+    for k, v in DEFAULT["studio"].items(): s["studio"].setdefault(k, v)
+    for k, v in DEFAULT["studio"]["church"].items(): s["studio"]["church"].setdefault(k, v)
+    return s
+conf = load()
+# What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
+live = dict(on={}, last="verse"); MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce"); hide_timer = None
+def media():
+    out = {}
+    for f in (os.listdir(MEDIA) if os.path.isdir(MEDIA) else []):
+        kind = f.rsplit(".", 1)[0]
+        if kind in ("logo", "flyer", "speaker"): out[kind] = f"/media/{f}?v={int(os.path.getmtime(os.path.join(MEDIA, f)))}"
+    return out
+def slides(text): return [x.strip() for x in re.split(r"\n\s*\n", text.replace("\r", "")) if x.strip()]
+def song_slide():
+    st = conf["studio"]; g = st["song"]; sl = slides(st["songs"][g["i"]]["text"]) if 0 <= g["i"] < len(st["songs"]) else []
+    g["slide"] = max(0, min(g["slide"], len(sl) - 1)); return dict(text=sl[g["slide"]] if sl else "", style=g["style"])
+def studio(d):
+    """Show, hide and step the live graphics."""
+    global hide_timer
+    cmd, e = d.get("cmd"), d.get("el")
+    with lock:
+        if hide_timer and (cmd != "show" or e != "ticker"): hide_timer.cancel(); hide_timer = None
+        if cmd == "show":
+            if e not in MAIN + ("ticker",): raise ValueError("Unknown graphic")
+            data = song_slide() if e == "lyrics" else d.get("data")
+            if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
+            if e in MAIN:
+                for k in MAIN: live["on"].pop(k, None)
+            live["on"][e] = data
+            if e in ("lyrics", "verse", "notes"): live["last"] = e
+            secs = int(d.get("secs") or 0)
+            if e == "lower" and secs > 0:
+                hide_timer = threading.Timer(min(secs, 600), lambda: studio(dict(cmd="hide", el="lower"))); hide_timer.daemon = True; hide_timer.start()
+        elif cmd == "hide": live["on"].pop(e, None)
+        elif cmd == "clear": live["on"].clear()
+        elif cmd == "last" and e in ("lyrics", "verse", "notes"): live["last"] = e
+        elif cmd == "slide":
+            conf["studio"]["song"]["slide"] = int(d["to"]); data = song_slide(); live["last"] = "lyrics"; save()
+            if "lyrics" in live["on"]: live["on"]["lyrics"] = data
+        else: raise ValueError("Unknown command")
+    tell(); return "Done"
+def chat_link(u):
+    """Turn a YouTube live link into its chat box link. Other links are used as they are."""
+    m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|live/)|youtu\.be/|studio\.youtube\.com/video/)([\w-]{11})", u)
+    return f"https://www.youtube.com/live_chat?is_popout=1&v={m[1]}" if m else u
+def save():
+    tmp = CONF + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(conf, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, CONF)
+def public(full=False):
+    s = {k: v for k, v in conf.items() if k not in SECRET}
+    if not full:      # overlays need the words of the current song only
+        st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
+    s.update(games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
+    return s
+def push(ev, topic=None):
+    with lock:
+        cut = None
+        for q, topics in list(clients):
+            if topic and topic not in topics: continue
+            if ev["type"] == "state" and "full" not in topics:
+                cut = cut or dict(type="state", state=public()); q.put(cut)
+            else: q.put(ev)
+def tell(): push(dict(type="state", state=public(True)))
+def show_heard(f):
+    """Put a verse or song slide from the list on screen."""
+    with lock:
+        st = conf["studio"]
+        if f["kind"] == "verse": st["verse"].update(ref=f["ref"], text=f["text"], version=f["version"]); hear.ear.at(f["b"], f["c"], f.get("end") or f["v"]); data = dict(ref=f["ref"], text=f["text"], version=f["version"])
+        else:
+            if not 0 <= f["song"] < len(st["songs"]): raise ValueError("That song was removed")
+            st["song"].update(i=f["song"], slide=f["slide"]); data = None
+        save()
+    return studio(dict(cmd="show", el="verse" if f["kind"] == "verse" else "lyrics", data=data))
+hear = ears.Ears(conf, push, show_heard); meter = av.Meter(); playing = dict(title="", at=0, length=0, count=0)
+def step_verse(by):
+    p = hear.ear.place
+    if not p: raise ValueError("Show a verse first")
+    b, c, v = p; B = scripture.bible("kjv")[b]; v += by
+    if v < 1: c -= 1; v = len(B[c - 1]) if c >= 1 else 0
+    elif v > len(B[c - 1]): c += 1; v = 1
+    if not heard.valid(b, c, v): raise ValueError("That is the end of the book")
+    return show_heard(heard.make(b, c, v, None, conf["listen"]["version"]))
+def music(d):
+    """Background music, played inside OBS."""
+    m = conf["music"]; cmd = d.get("cmd")
+    with lock:
+        for k in ("shuffle", "duck"):
+            if k in d: m[k] = bool(d[k])
+        if "volume" in d: m["volume"] = max(0, min(100, int(d["volume"])))
+        if cmd == "play":
+            if not av.songs(): raise ValueError("Add music files first")
+            m["on"] = True
+            if d.get("file"): m["file"] = d["file"]
+        elif cmd == "pause": m["on"] = False
+        elif cmd == "delete":
+            f = av.music_path(d.get("file", ""))
+            if f: os.remove(f)
+        save()
+    push(dict(type="music", music=m, cmd=cmd, files=av.songs()), "music")
+    if "duck" in d:
+        try:
+            o = OBS(4)
+            try: o.call("SetSourceFilterEnabled", sourceName="Background Music", filterName="Turn down while talking", filterEnabled=m["duck"])
+            finally: o.close()
+        except (OSError, OBSError): pass      # OBS is closed or the scenes are older
+    return "Done"
+
+def vendor(o, plugin, req, **data):
+    r = o.call("CallVendorRequest", vendorName=plugin, requestType=req, requestData=data)
+    return r.get("responseData", {})
+def plugin_json(name):
+    try: return json.load(open(os.path.join(PLUG, name, "config.json"), encoding="utf-8"))
+    except (FileNotFoundError, ValueError): return {}
+def extra_outputs(profile):
+    """Names of multistream platforms that are switched on and have a key. Keys are never returned."""
+    for p in plugin_json("aitum-multistream").get("profiles", []):
+        if p.get("name") == profile:
+            return [(x["name"], bool(x.get("stream_key") and x.get("stream_server")), x.get("enabled", True)) for x in p.get("outputs", [])]
+    return []
+def vertical_outputs():
+    for c in plugin_json("vertical-canvas").get("canvas", []):
+        return [(x["name"], bool(x.get("stream_key") and x.get("stream_server")), x.get("enabled", True)) for x in c.get("stream_outputs", [])]
+    return []
+def main_key(o):
+    s = o.call("GetStreamServiceSettings")["streamServiceSettings"]
+    return s.get("service") or "Main", bool(s.get("key"))
+
+def cameras(o=None):
+    out = []
+    if plat.WIN:      # Windows: ask OBS which cameras it can see
+        if not o: return out
+        try: items = o.call("GetInputPropertiesListPropertyItems", inputName="Webcam", propertyName=plat.CAMKEY)["propertyItems"]
+        except OBSError: return out
+        return [dict(id=i["itemValue"], name=i["itemName"]) for i in items if i["itemValue"]]
+    for d in sorted(glob.glob("/sys/class/video4linux/video*")):
+        try:
+            if open(d + "/index").read().strip() != "0": continue
+            out.append(dict(id="/dev/" + os.path.basename(d), name=open(d + "/name").read().strip()))
+        except OSError: pass
+    return out
+
+opened = None
+def remember(o, name):
+    """A different collection was opened: put your cameras and sound into it."""
+    global opened
+    if name != opened: opened = name; av.apply(o, conf["devices"], conf["music"]["duck"])
+def status(o):
+    cols = o.call("GetSceneCollectionList"); remember(o, cols["currentSceneCollectionName"]); prof = o.call("GetProfileList"); st = o.call("GetStreamStatus"); stats = o.call("GetStats")
+    service, has = main_key(o)
+    vs = vendor(o, "aitum-vertical-canvas", "status") if conf["go_vertical"] else {}
+    plats = [dict(name=service, ready=has, main=True)] + [dict(name=n, ready=k and e) for n, k, e in extra_outputs(prof["currentProfileName"])] \
+          + [dict(name=n, ready=k and e, vertical=True) for n, k, e in vertical_outputs()]
+    inputs = {i["inputName"]: i for i in o.call("GetInputList")["inputs"]}
+    get = lambda n: o.call("GetInputSettings", inputName=n)["inputSettings"] if n in inputs else {}
+    return dict(open=True, collection=cols["currentSceneCollectionName"], collections=cols["sceneCollections"],
+        profile=prof["currentProfileName"], profiles=prof["profiles"], live=st["outputActive"], timecode=st["outputTimecode"],
+        recording=o.call("GetRecordStatus")["outputActive"], replay=o.call("GetReplayBufferStatus")["outputActive"],
+        scene=o.call("GetCurrentProgramScene")["sceneName"], vertical_live=bool(vs.get("streaming")), platforms=plats,
+        scenes=[s["sceneName"] for s in reversed(o.call("GetSceneList")["scenes"]) if not s["sceneName"].startswith("[")],
+        cameras=cameras(o), camera=get("Webcam").get(plat.CAMKEY, ""), camera2=get("Webcam 2").get(plat.CAMKEY, "") if "Webcam 2" in inputs else None, capture=get("Capture Card").get(plat.CAMKEY, "") if "Capture Card" in inputs else None, window="[Game]" in [s["sceneName"] for s in o.call("GetSceneList")["scenes"]],
+        sound=av.sound(o, conf), net=dict(address=av.address(), ndi=av.has_ndi(o), cams={str(n): dict(type=conf["devices"].get(f"cam{n}", {}).get("type", "usb"), link=conf["devices"].get(f"cam{n}", {}).get("link", ""), ok=av.camera_state(o, n)) for n in (1, 2) if "Webcam" + av.tail(n) in inputs}),
+        mic_muted=o.call("GetInputMute", inputName="Mic")["inputMuted"] if "Mic" in inputs else None,
+        fps=round(stats["activeFps"]), cpu=round(stats["cpuUsage"]), dropped=st["outputSkippedFrames"], lag=stats["renderSkippedFrames"])
+
+def listen_device():
+    """What to listen to: your choice in the dock, or the microphone OBS uses. Windows knows sound devices by name."""
+    want = conf["listen"]["device"]
+    try:
+        o = OBS(4)
+        try: snd = av.sound(o, conf)
+        finally: o.close()
+    except (OSError, OBSError, KeyError): return "" if want in INKEYS else want
+    d = snd.get(want or "mic", {}) if want in INKEYS else None
+    if d is None: return next((x["name"] for x in snd.get("mic", {}).get("devices", []) if x["id"] == want), want) if plat.WIN else want
+    if plat.WIN: return next((x["name"] for x in d.get("devices", []) if x["id"] == d.get("id") and d.get("id") != "default"), "")
+    return d.get("id", "")
+INKEYS = ("", "mic", "mixer")
+def wait_for(fn, secs, step=.25):
+    end = time.time() + secs
+    while time.time() < end:
+        v = fn()
+        if v: return v
+        time.sleep(step)
+    return None
+
+def go_live(o):
+    service, has = main_key(o); prof = o.call("GetProfileList")["currentProfileName"]; notes = []
+    if not has:
+        raise OBSError(f"No stream key for {service} yet. In OBS open Settings > Stream and connect it first.")
+    if not o.call("GetStreamStatus")["outputActive"]: o.call("StartStream")
+    if not wait_for(lambda: o.call("GetStreamStatus")["outputActive"], 15):
+        raise OBSError(f"OBS could not connect to {service}. Check the stream key and your internet.")
+    started = [service]
+    for name, key, on in extra_outputs(prof):
+        if key and on:
+            r = vendor(o, "aitum-multistream", "start_output", name=name)
+            (started if r.get("success") else notes).append(name)
+    if conf["go_vertical"] and any(k and e for _, k, e in vertical_outputs()):
+        vendor(o, "aitum-vertical-canvas", "start_streaming"); started.append("Vertical")
+    if not o.call("GetReplayBufferStatus")["outputActive"]: o.call("StartReplayBuffer")
+    if conf["record_with_stream"] and not o.call("GetRecordStatus")["outputActive"]: o.call("StartRecord")
+    return "Live on " + ", ".join(started) + (". Did not start: " + ", ".join(notes) if notes else "")
+
+def stop_all(o):
+    prof = o.call("GetProfileList")["currentProfileName"]
+    for name, key, on in extra_outputs(prof):
+        if key and on: vendor(o, "aitum-multistream", "stop_output", name=name)
+    if vertical_outputs(): vendor(o, "aitum-vertical-canvas", "stop_streaming")
+    if o.call("GetStreamStatus")["outputActive"]: o.call("StopStream")
+    if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer")
+    if o.call("GetRecordStatus")["outputActive"]: o.call("StopRecord")
+    return "Stream and recording stopped"
+
+def play(files, scene, speed):
+    """Play clips in a replay scene, then return to the scene that was on before."""
+    o = OBS()
+    try:
+        before = o.call("GetCurrentProgramScene")["sceneName"]
+        for f in files:
+            o.call("SetInputSettings", inputName="Replay Clip", inputSettings=dict(local_file=f, is_local_file=True, speed_percent=speed))
+            if o.call("GetCurrentProgramScene")["sceneName"] != scene: o.call("SetCurrentProgramScene", sceneName=scene)
+            else: o.call("TriggerMediaInputAction", inputName="Replay Clip", mediaAction="OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART")
+            state = lambda: o.call("GetMediaInputStatus", inputName="Replay Clip")["mediaState"]
+            wait_for(lambda: state() == "OBS_MEDIA_STATE_PLAYING", 5, .1)
+            wait_for(lambda: state() in ("OBS_MEDIA_STATE_ENDED", "OBS_MEDIA_STATE_STOPPED", "OBS_MEDIA_STATE_ERROR")
+                     or o.call("GetCurrentProgramScene")["sceneName"] != scene, 150, .2)
+            if o.call("GetCurrentProgramScene")["sceneName"] != scene: break    # you moved on yourself
+        else: o.call("SetCurrentProgramScene", sceneName=before if before != scene else "03 Gameplay")
+        time.sleep(2)   # let the transition finish, then forget the file so OBS never complains if you delete it
+        o.call("SetInputSettings", inputName="Replay Clip", inputSettings=dict(local_file=""))
+    finally: o.close()
+
+def replay(o, slow):
+    if not replay_lock.acquire(blocking=False): return "A replay is already playing"
+    try:
+        if not o.call("GetReplayBufferStatus")["outputActive"]:
+            o.call("StartReplayBuffer"); replay_lock.release()
+            return "Replay was off, so I turned it on. Press again after the next big moment."
+        def last():
+            try: return o.call("GetLastReplayBufferReplay").get("savedReplayPath")
+            except OBSError: return None
+        old = last(); o.call("SaveReplayBuffer")
+        new = wait_for(lambda: (lambda p: p if p and p != old and os.path.exists(p) else None)(last()), 8)
+        if not new: raise OBSError("OBS did not save the replay")
+        dest = os.path.join(ROOT, "Replays", os.path.basename(new)); os.makedirs(os.path.dirname(dest), exist_ok=True); shutil.move(new, dest)
+    except BaseException:
+        if replay_lock.locked(): replay_lock.release()
+        raise
+    def run():
+        try: play([dest], "12 Slow-Mo Replay" if slow else "11 Instant Replay", 50 if slow else 100)
+        except (OSError, OBSError) as e: print("replay:", e, flush=True)
+        finally: replay_lock.release()
+    threading.Thread(target=run, daemon=True).start()
+    return "Replay saved and playing"
+
+def highlights(o):
+    files = sorted(glob.glob(os.path.join(ROOT, "Replays", "*.*")), key=os.path.getmtime)[-5:]
+    if not files: raise OBSError("No replays saved yet")
+    if not replay_lock.acquire(blocking=False): return "A replay is already playing"
+    def run():
+        try: play(files, "13 Highlights", 100)
+        except (OSError, OBSError) as e: print("highlights:", e, flush=True)
+        finally: replay_lock.release()
+    threading.Thread(target=run, daemon=True).start()
+    return f"Playing your last {len(files)} replays"
+
+def item_show(o, scene, source, on):
+    i = o.call("GetSceneItemId", sceneName=scene, sourceName=source)["sceneItemId"]
+    o.call("SetSceneItemEnabled", sceneName=scene, sceneItemId=i, sceneItemEnabled=on)
+
+def action(a, d):
+    o = OBS()
+    try:
+        if a in ("replay", "highlights") and "11 Instant Replay" not in [x["sceneName"] for x in o.call("GetSceneList")["scenes"]]:
+            raise OBSError("These scenes have no replay. Choose a game first.")
+        if a == "golive": return go_live(o)
+        if a == "stop": return stop_all(o)
+        if a == "scene": o.call("SetCurrentProgramScene", sceneName=d["name"]); return d["name"]
+        if a == "collection":
+            if o.call("GetStreamStatus")["outputActive"] or o.call("GetRecordStatus")["outputActive"]:
+                raise OBSError("Stop the stream or recording before you change game")
+            if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer"); time.sleep(1)
+            o.call("SetCurrentSceneCollection", sceneCollectionName=d["name"]); return d["name"] + " loaded"
+        if a == "profile":
+            if o.call("GetStreamStatus")["outputActive"] or o.call("GetRecordStatus")["outputActive"]:
+                raise OBSError("Stop the stream or recording before you change quality")
+            if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer"); time.sleep(1)
+            o.call("SetCurrentProfile", profileName=d["name"]); return d["name"]
+        if a == "record": o.call("ToggleRecord"); return "Recording toggled"
+        if a == "replay": return replay(o, bool(d.get("slow")))
+        if a == "highlights": return highlights(o)
+        if a == "mic": o.call("ToggleInputMute", inputName="Mic"); return "Mic toggled"
+        if a == "camera":
+            slot = 2 if d.get("second") else 1; d = dict(type="usb", id=d["id"]) if "type" not in d else {k: d[k] for k in ("type", "id", "link", "secret", "sound") if k in d}
+            av.set_camera(o, slot, d)
+            with lock: conf["devices"][f"cam{slot}"] = d; save()
+            return "Waiting for the phone" if d["type"] == "net" and d.get("link") in ("", None, av.PHONE) else "Camera set"
+        if a == "ndi": return av.ndi_names(o, int(d.get("slot", 1)))
+        if a == "sound":
+            k = d.pop("input")
+            if k not in av.INPUTS: raise ValueError("Unknown sound input")
+            d = {x: d[x] for x in ("id", "muted", "volume", "offset", "kind") if x in d}
+            if k == "mixer" and d.get("id") and "muted" not in d: d["muted"] = False      # choosing a mixer switches it on
+            av.set_sound(o, k, d)
+            with lock: conf["devices"].setdefault(k, {}).update(d); save()
+            return "Sound set"
+        if a == "capture":
+            o.call("SetInputSettings", inputName="Capture Card", inputSettings={plat.CAMKEY: d["id"]}); item_show(o, "[Game]", "Capture Card", True); return "Capture card set"
+        if a == "window" and plat.WIN:
+            o.call("OpenInputPropertiesDialog", inputName="Game Capture"); return "Choose the game in the OBS window. Full-screen games are picked up by themselves."
+        if a == "window":
+            names = [i["inputName"] for i in o.call("GetInputList")["inputs"]]
+            if "Game Window" in names:
+                o.call("PressInputPropertiesButton", inputName="Game Window", propertyName="Reload"); return "Choose the window in the pop-up"
+            r = o.call("CreateInput", sceneName="[Game]", inputName="Game Window", inputKind="pipewire-screen-capture-source", inputSettings=dict(ShowCursor=False))
+            o.call("SetSceneItemTransform", sceneName="[Game]", sceneItemId=r["sceneItemId"], sceneItemTransform=dict(
+                positionX=0, positionY=0, boundsType="OBS_BOUNDS_SCALE_INNER", boundsWidth=1920, boundsHeight=1080, boundsAlignment=0))
+            return "Choose the window in the pop-up"
+        raise OBSError("Unknown action")
+    finally: o.close()
+
+def clean(new):
+    """Accept only known settings with the right type."""
+    out = {}
+    for k, v in new.items():
+        if k not in DEFAULT or k in ("devices", "music"): continue      # these have their own buttons
+        d = DEFAULT[k]
+        if type(d) is int: out[k] = max(0, min(36000, int(v)))
+        elif type(v) is not type(d): continue
+        elif k in SECRET and v and not v.startswith("https://"): raise ValueError("Widget links must start with https://")
+        elif k == "studio":
+            if len(json.dumps(v)) > 4_000_000: raise ValueError("Too much text")
+            out[k] = {**conf["studio"], **{a: b for a, b in v.items() if a in d and type(b) is type(d[a])}}
+        elif k == "listen":
+            out[k] = {**conf[k], **{a: b for a, b in v.items() if a in d and type(b) is type(d[a])}}; out[k].update(min=max(35, min(99, out[k]["min"])), auto=max(0, min(99, out[k]["auto"])))
+            if out[k]["version"] not in scripture.NAMES: out[k]["version"] = "kjv"
+        elif k == "platforms": out[k] = [u for u in v if isinstance(u, str) and u.startswith("https://")][:8]
+        else: out[k] = v
+    return out
+
+TYPES = dict(html="text/html; charset=utf-8", css="text/css", js="text/javascript", ttf="font/ttf", svg="image/svg+xml", png="image/png", jpg="image/jpeg", webp="image/webp", mp3="audio/mpeg", m4a="audio/mp4", aac="audio/aac", ogg="audio/ogg", opus="audio/ogg", flac="audio/flac", wav="audio/wav", webm="audio/webm")
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def ok_host(self): return self.headers.get("Host", "") in (f"127.0.0.1:{design.PORT}", f"localhost:{design.PORT}")
+    def send(self, code, body, ctype="application/json", extra=()):
+        if not isinstance(body, bytes): body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in extra: self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        if not self.ok_host(): return self.send(403, {"error": "local only"})
+        u = urlparse(self.path); p = u.path
+        if p == "/api/events": return self.events()
+        if p == "/api/settings": return self.send(200, conf)
+        if p == "/api/status":
+            try:
+                o = OBS(4)
+                try: r = status(o)
+                finally: o.close()
+            except (OSError, OBSError, KeyError) as e: r = dict(open=False, why=str(e))
+            r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
+        if p == "/api/bible":
+            q = parse_qs(u.query)
+            try: return self.send(200, dict(verses=scripture.find(q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0])))
+            except ValueError as e: return self.send(200, dict(verses=[], error=str(e)))
+        if p == "/api/lyrics":
+            q = parse_qs(u.query)
+            try: return self.send(200, dict(songs=lyrics.search(q.get("t", [""])[0], q.get("a", [""])[0])))
+            except ValueError as e: return self.send(200, dict(songs=[], error=str(e)))
+        if p == "/api/levels": return self.send(200, meter.read())
+        if p == "/api/music": return self.send(200, dict(music=conf["music"], files=av.songs(), now=playing, folder=av.MUSIC))
+        if p.startswith("/music/"): return self.song(av.music_path(unquote(p[7:])))
+        if p.startswith("/media/"):
+            f = os.path.join(MEDIA, os.path.basename(p))
+            if os.path.isfile(f): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
+            return self.send(404, {"error": "not found"})
+        if p in ("/go/alerts", "/go/chat"):
+            u = conf["alerts_url" if p.endswith("alerts") else "chat_url"]
+            if u and p.endswith("chat"): u = chat_link(u)
+            if not u and p.endswith("chat"): u = "/chat.html?" + urlparse(self.path).query
+            return self.send(302, b"", extra=[("Location", u)]) if u else self.send(200, b"<!DOCTYPE html><title>No widget</title>", "text/html")
+        name = {"/": "panel.html", "/panel": "panel.html", "/studio": "studio.html", "/dock": "dock.html"}.get(p, p.lstrip("/"))
+        f = os.path.realpath(os.path.join(WEB, name))
+        if not f.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(f): return self.send(404, {"error": "not found"})
+        self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
+    def song(self, f):
+        """Music files, in parts, so a long file starts at once and can be skipped."""
+        if not f: return self.send(404, {"error": "not found"})
+        size = os.path.getsize(f); a, b = 0, size - 1; m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        if m and (m[1] or m[2]):
+            a = int(m[1]) if m[1] else max(0, size - int(m[2])); b = min(int(m[2]), size - 1) if m[1] and m[2] else size - 1
+            if a > b: return self.send(416, b"", extra=[("Content-Range", f"bytes */{size}")])
+        self.send_response(206 if m else 200); self.send_header("Content-Type", TYPES.get(f.rsplit(".", 1)[-1].lower(), "audio/mpeg")); self.send_header("Content-Length", str(b - a + 1))
+        self.send_header("Accept-Ranges", "bytes"); self.send_header("Cache-Control", "no-store")
+        if m: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        self.end_headers(); left = b - a + 1
+        try:
+            with open(f, "rb") as h:
+                h.seek(a)
+                while left and (d := h.read(min(left, 1 << 17))): self.wfile.write(d); left -= len(d)
+        except OSError: self.close_connection = True      # skipped to another song
+    def add_song(self):
+        n = int(self.headers.get("Content-Length", 0)); name = av.safe_name(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+        if not 0 < n < 400_000_000: self.close_connection = True; return self.send(413, {"error": "That file is too big. Use one under 400 MB."})
+        os.makedirs(av.MUSIC, exist_ok=True); dest = os.path.join(av.MUSIC, name); part = dest + ".part"
+        with open(part, "wb") as f:
+            while n and (d := self.rfile.read(min(n, 1 << 18))): f.write(d); n -= len(d)
+        if n: os.remove(part); return
+        os.replace(part, dest); music({}); self.send(200, {"ok": name + " added"})
+    def events(self):
+        # WebSocket, because browsers allow only six ordinary live connections per site.
+        key = self.headers.get("Sec-WebSocket-Key")
+        origin = self.headers.get("Origin", "")
+        if not key or origin not in (f"http://127.0.0.1:{design.PORT}", f"http://localhost:{design.PORT}"): return self.send(403, {"error": "local only"})
+        self.send_response(101); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()); self.end_headers()
+        def frame(text, op=1):
+            b = text.encode(); n = len(b)
+            h = bytes([128 | op, n]) if n < 126 else bytes([128 | op, 126]) + struct.pack(">H", n) if n < 65536 else bytes([128 | op, 127]) + struct.pack(">Q", n)
+            self.wfile.write(h + b); self.wfile.flush()
+        q = queue.Queue(); topics = set(parse_qs(urlparse(self.path).query).get("also", [""])[0].split(",")); me = (q, topics)
+        with lock: clients.append(me)
+        if "heard" in topics: q.put(hear.state())
+        if "music" in topics: q.put(dict(type="music", music=conf["music"], files=av.songs()))
+        try:
+            ev = dict(type="state", state=public("full" in topics))
+            while True:
+                frame(json.dumps(ev, ensure_ascii=False))
+                while True:
+                    try: ev = q.get(timeout=20); break
+                    except queue.Empty: frame("", 9)
+        except OSError: pass
+        finally:
+            self.close_connection = True
+            with lock: clients.remove(me)
+    def upload(self, kind):
+        n = int(self.headers.get("Content-Length", 0))
+        if kind not in ("logo", "flyer", "speaker"): return self.send(404, {"error": "unknown picture"})
+        if n > 15_000_000: self.close_connection = True; return self.send(413, {"error": "That picture is too big. Use one under 15 MB."})
+        b = self.rfile.read(n); ext = "png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if b[:3] == b"\xff\xd8\xff" else "webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else None
+        if b and not ext: return self.send(400, {"error": "Use a PNG, JPG or WebP picture"})
+        os.makedirs(MEDIA, exist_ok=True)
+        for old in glob.glob(os.path.join(MEDIA, kind + ".*")): os.remove(old)
+        if b:
+            with open(os.path.join(MEDIA, f"{kind}.{ext}"), "wb") as f: f.write(b)
+        tell(); self.send(200, {"ok": "Picture saved" if b else "Picture removed"})
+    def do_POST(self):
+        # The custom header stops other websites from pressing your buttons.
+        if not self.ok_host() or self.headers.get("X-Naija") != "1": return self.send(403, {"error": "local only"})
+        if self.path.startswith("/api/upload/"): return self.upload(self.path[12:])
+        if self.path.startswith("/api/music/add"):
+            try: return self.add_song()
+            except ValueError as e: self.close_connection = True; return self.send(400, {"error": str(e)})
+        try: d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 5_000_000)) or b"{}")
+        except ValueError: return self.send(400, {"error": "bad request"})
+        p = self.path
+        try:
+            if p == "/api/settings":
+                with lock: conf.update(clean(d)); save()
+                tell(); return self.send(200, {"ok": "Saved"})
+            if p == "/api/studio": return self.send(200, {"ok": studio(d)})
+            if p == "/api/music": return self.send(200, {"ok": music(d)})
+            if p == "/api/music/now":
+                playing.update(title=str(d.get("title", ""))[:200], at=d.get("at", 0), length=d.get("length", 0))
+                if d.get("file") and d["file"] != conf["music"]["file"]: conf["music"]["file"] = str(d["file"]); save()
+                push(dict(type="playing", now=playing), "music"); return self.send(200, {"ok": "ok"})
+            if p == "/api/listen":
+                c = d.get("cmd"); r = hear.install() if c == "install" else hear.stop() if c == "stop" else hear.start(listen_device()) if c == "start" else show_heard(hear.pick(d["id"])) if c == "show" else \
+                    step_verse(1 if d.get("by", 1) > 0 else -1) if c == "step" else show_heard(dict(d["verse"], kind="verse")) if c == "verse" else None
+                if c == "forget": hear.reset(); hear.tell(); r = "Cleared"
+                return self.send(200, {"ok": r or "Done"})
+            if p == "/api/song/add":
+                t, x = str(d.get("title", "")).strip()[:160], str(d.get("text", "")).strip()[:60000]
+                if not t or not x: raise ValueError("That song has no words")
+                with lock:
+                    L = conf["studio"]["songs"]; i = next((i for i, s in enumerate(L) if s["title"].lower() == t.lower()), None)
+                    if i is None: L.append(dict(title=t, text=x)); i = len(L) - 1
+                    conf["studio"]["song"].update(i=i, slide=0); save()
+                tell(); return self.send(200, {"ok": t + " added to your songs", "i": i})
+            if p == "/api/event":
+                if d.get("type") not in ("alert", "hype", "fx", "chat"): return self.send(400, {"error": "unknown event"})
+                push(d); return self.send(200, {"ok": "Sent"})
+            if p.startswith("/api/do/"): return self.send(200, {"ok": action(p[8:], d)})
+            self.send(404, {"error": "not found"})
+        except ConnectionRefusedError: self.send(503, {"error": "OBS is not open"})
+        except (OBSError, OSError, KeyError, ValueError, TypeError) as e: self.send(409, {"error": str(e)})
+
+def hotkeys():
+    """Windows: Ctrl+Alt+F8 mic, F9 replay, F10 slow-mo, from inside any game."""
+    import ctypes, ctypes.wintypes as wt
+    u32 = ctypes.windll.user32
+    for i, k in enumerate((0x77, 0x78, 0x79), 1): u32.RegisterHotKey(None, i, 0x4003, k)
+    msg = wt.MSG()
+    while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message == 0x0312:
+            a, d = {1: ("mic", {}), 2: ("replay", {}), 3: ("replay", {"slow": True})}[msg.wParam]
+            try: action(a, d)
+            except (OSError, OBSError, KeyError) as e: print("hotkey:", e, flush=True)
+
+if __name__ == "__main__":
+    if os.name == "nt": threading.Thread(target=hotkeys, daemon=True).start()
+    ThreadingHTTPServer.allow_reuse_address = os.name != "nt"     # on Windows this would let two copies run at once
+    ThreadingHTTPServer.request_queue_size = 256     # a whole scene collection connects at once
+    s = ThreadingHTTPServer(("127.0.0.1", design.PORT), H); s.daemon_threads = True
+    print(f"Naija Stream on http://127.0.0.1:{design.PORT}", flush=True); s.serve_forever()
