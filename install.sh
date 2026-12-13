@@ -48,17 +48,19 @@ packages() {
   if command -v pacman >/dev/null; then pm=pacman
     cmd=(sudo pacman -S --needed --noconfirm obs-studio python git cmake base-devel pkgconf qt6-base simde pipewire libpipewire curl ffmpeg)
   elif command -v apt-get >/dev/null; then pm=apt
-    cmd=(sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y obs-studio libobs-dev python3 python3-venv git cmake build-essential pkg-config qt6-base-dev qt6-base-private-dev libsimde-dev libpipewire-0.3-dev libcurl4-openssl-dev curl)
+    cmd=(sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y obs-studio python3 python3-venv git cmake build-essential pkg-config qt6-base-dev qt6-base-private-dev libsimde-dev libpipewire-0.3-dev libcurl4-openssl-dev curl)
+    if grep -qi ubuntu /etc/os-release; then
+      # Ubuntu: the OBS team's own packages are newer and include the files needed to build plugins.
+      echo "  Adding the OBS team's package source (ppa:obsproject/obs-studio)"
+      sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y software-properties-common >/dev/null
+      sudo add-apt-repository -y ppa:obsproject/obs-studio >/dev/null && sudo apt-get update -q >/dev/null || true
+    else cmd+=(libobs-dev); fi
   elif command -v dnf >/dev/null; then pm=dnf
     cmd=(sudo dnf install -y obs-studio obs-studio-devel python3 git cmake gcc-c++ make pkgconf qt6-qtbase-devel qt6-qtbase-private-devel simde-devel pipewire-devel libcurl-devel curl)
   else
     echo "  Your Linux uses a package manager this script does not know."
     echo "  Install yourself: OBS Studio 30 or newer with its development files, Python 3, git, cmake, a C++ compiler, Qt 6 development files, PipeWire development files."
     return 0
-  fi
-  if [[ $pm == apt ]] && ! apt-cache policy libobs-dev 2>/dev/null | grep -q 'Candidate: [0-9]'; then
-    echo "  Your OBS packages come from the OBS team's PPA. Adding it: sudo add-apt-repository ppa:obsproject/obs-studio"
-    sudo add-apt-repository -y ppa:obsproject/obs-studio && sudo apt-get update || true
   fi
   echo "  ${cmd[*]}"
   "${cmd[@]}" || echo "  Some packages were not installed. The steps below say if something is missing."
