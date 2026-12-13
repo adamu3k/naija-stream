@@ -406,6 +406,7 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); p = u.path
         if p == "/api/events": return self.events()
         if p == "/api/settings": return self.send(200, conf)
+        if p == "/api/listen": return self.send(200, hear.state())
         if p == "/api/status":
             try:
                 o = OBS(4)

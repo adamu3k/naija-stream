@@ -20,10 +20,8 @@ said = " ".join(json.loads(l).get("text", "") for l in r.stdout.splitlines() if 
 check("sound library", subprocess.run([speech.PY, "-c", "import sounddevice as s; s.query_devices()"], capture_output=True).returncode == 0)
 check("server starts", W.server())
 for p in ("/panel", "/studio", "/dock", "/overlay.html?scene=starting&game=fc26", "/api/settings"): check("page " + p, len(get(p)) > 200)
-post("/api/settings", dict(listen=dict(device="file:" + sys.argv[1], min=45))); ev = urllib.request.urlopen(W.URL + "/api/events?also=heard", timeout=30); print(post("/api/listen", dict(cmd="start"))); t = time.time(); found = False
-try:
-    while time.time() - t < 40 and not found: found = b"John 3:16" in ev.readline()
-except OSError: pass
+post("/api/settings", dict(listen=dict(device="file:" + sys.argv[1], min=45))); print(post("/api/listen", dict(cmd="start"))); t = time.time(); found = False
+while time.time() - t < 60 and not found: time.sleep(2); found = b"John 3:16" in get("/api/listen")
 check("finds the verse it heard", found); post("/api/listen", dict(cmd="stop"))
 from obsws import OBS, OBSError
 if W.obs_exe():
