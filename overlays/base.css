@@ -3,6 +3,7 @@
 @font-face{font-family:Urbanist;src:url(/fonts/Urbanist.ttf);font-weight:100 900}
 @font-face{font-family:Newsreader;src:url(/fonts/Newsreader.ttf);font-weight:200 800}
 @font-face{font-family:ShareTechMono;src:url(/fonts/ShareTechMono.ttf)}
+@font-face{font-family:Archivo;src:url(/fonts/ArchivoBlack.ttf)}
 @font-face{font-family:NotoSans;src:url(/fonts/NotoSans.ttf);font-weight:100 900}
 :root{--accent:#12B76A;--a2:#FFC21A;--ink:#10142F;--ink2:#1B2150;--cloth:#F3EFE4;--soft:#AEB6DE;--ui:Saira}
 *{box-sizing:border-box;margin:0}
@@ -10,3 +11,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:transparent;color:va
 .abs{position:absolute}
 .disp{font-weight:850;font-stretch:72%;line-height:.88;letter-spacing:-.012em}
 body.church{--ui:Urbanist}body.church .disp{font-weight:800;line-height:.98;letter-spacing:-.025em}
+/* "Glory" look: warm gold light breaking through deep red */
+.glorybg{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse 62% 58% at 50% 40%,#FFF6D6 0%,#FFE08C 12%,#FFC04D 30%,#F08A1E 50%,#C8401A 70%,#8E120E 88%,#5A0707 100%)}
+.glorybg::before{content:"";position:absolute;inset:-20%;background:conic-gradient(from 0deg at 50% 44%,#FFF3CF00 0deg,#FFF3CF40 8deg,#FFF3CF00 20deg,#FFF3CF00 34deg,#FFF3CF33 41deg,#FFF3CF00 52deg,#FFF3CF2a 70deg,#FFF3CF00 86deg,#FFF3CF00 101deg,#FFF3CF40 110deg,#FFF3CF00 124deg,#FFF3CF33 150deg,#FFF3CF00 166deg,#FFF3CF00 190deg,#FFF3CF3a 198deg,#FFF3CF00 213deg,#FFF3CF2e 236deg,#FFF3CF00 250deg,#FFF3CF00 268deg,#FFF3CF40 279deg,#FFF3CF00 292deg,#FFF3CF33 318deg,#FFF3CF00 332deg,#FFF3CF00 360deg);filter:blur(14px);-webkit-mask:radial-gradient(circle at 50% 44%,#000 6%,#0000 66%)}
+.glorybg::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 18% 72%,#FFE7A6 0 2px,#0000 3px),radial-gradient(circle at 80% 28%,#FFF 0 2px,#0000 3px),radial-gradient(circle at 70% 78%,#FFE7A6 0 1.5px,#0000 3px),radial-gradient(circle at 30% 22%,#FFF 0 1.5px,#0000 3px),radial-gradient(ellipse 120% 70% at 50% 120%,#5A070799,#0000 60%)}
+.picbg{position:absolute;inset:0;background:center/cover no-repeat}

@@ -68,7 +68,9 @@ def skip(w, i, also=()):
 
 def make(b, c, v, last, v_="kjv"):
     """A showable verse or short run of verses."""
-    ch = S.bible(v_)[b][c - 1]; last = min(last or v, len(ch)); text, n = ch[v - 1], v
+    try: ch = S.bible(v_)[b][c - 1]; ch[v - 1]
+    except (IndexError, ValueError): v_ = "kjv"; ch = S.bible(v_)[b][c - 1]      # this version numbers the verses another way
+    last = min(last or v, len(ch)); text, n = ch[v - 1], v
     while n < last and len(text) + len(ch[n]) < 420: text += " " + ch[n]; n += 1
     name = "Psalm" if S.BOOKS[b] == "Psalms" else S.BOOKS[b]
     return dict(kind="verse", ref=f"{name} {c}:{v}" + (f"-{n}" if n > v else ""), text=text.strip(), version=S.NAMES[v_], b=b, c=c, v=v, end=n)

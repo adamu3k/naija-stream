@@ -1,0 +1,32 @@
+name: Linux installer
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["archlinux:latest", "ubuntu:24.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.distro }}
+    timeout-minutes: 60
+    steps:
+      - name: Make a normal user
+        run: |
+          if command -v pacman; then pacman -Syu --noconfirm --needed sudo git; else apt-get update && apt-get install -y sudo git software-properties-common; fi
+          useradd -m tester && echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+      - uses: actions/checkout@v7.0.1
+      - name: Run the installer without questions
+        run: |
+          cp -r "$GITHUB_WORKSPACE" /home/tester/src && chown -R tester /home/tester/src
+          sudo -u tester -H bash -c 'cd ~/src && DEBIAN_FRONTEND=noninteractive ./install.sh --yes'
+      - name: Check the installed copy
+        run: sudo -u tester -H bash -c 'cd ~ && ~/src/tests/linux_check.sh 9'
+      - name: Build logs
+        if: failure()
+        run: tail -n 40 /home/tester/.cache/naija-stream-build/*/log.txt || true

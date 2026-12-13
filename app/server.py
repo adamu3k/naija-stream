@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Naija Stream control server. Serves overlays and drives OBS. Listens on this computer only."""
-import base64, glob, hashlib, json, os, queue, shutil, struct, sys, threading, time
+import base64, glob, hashlib, json, os, queue, shutil, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import av, design, ears, heard, lyrics, plat, re, scripture
+import av, design, ears, heard, lyrics, plat, re, scripture, speech
 from obsws import OBS, OBSError
 ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
 PLUG = plat.PLUGIN_CONFIG
@@ -39,7 +39,11 @@ DEFAULT["studio"] = dict(
   quote=dict(text="Write a quote from the message here.", by="Pastor's name"),
   giving=dict(title="Give", line="Thank you for giving", link="", items=[dict(k="Mobile money", v=""), dict(k="Bank transfer", v=""), dict(k="USSD code", v=""), dict(k="Merchant ID", v=""), dict(k="Website", v="")]),
   announce=dict(title="Midweek service", when="Wednesday, 6:30 PM", text="Join us in person or online."),
-  cues=[])
+  cues=[],
+  look="standard",      # "glory": warm gold light, white and deep red, like a church event flyer
+  brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass"),
+  card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
+  pics=dict(fit="overlay"))
 SECRET = ("alerts_url", "chat_url", "devices")   # never sent to overlays
 lock = threading.RLock(); clients = []      # (queue, topics)
 replay_lock = threading.Lock()
@@ -53,12 +57,25 @@ def load():
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
-live = dict(on={}, last="verse"); MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce"); hide_timer = None
+live = dict(on={}, last="verse"); MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce", "card"); hide_timer = None
+KEEP = ("brand",)      # stays on when you clear the screen
+LIB = os.path.join(MEDIA, "lib"); PICS = (".png", ".jpg", ".jpeg", ".webp")
+KINDS = ("logo", "logo2", "bg", "flyer", "speaker")
+def pictures():
+    try: return sorted((f for f in os.listdir(LIB) if f.lower().endswith(PICS)), key=lambda f: -os.path.getmtime(os.path.join(LIB, f)))
+    except OSError: return []
+def pic_name(n):
+    n = re.sub(r"[^\w .,'&()\-]", "", os.path.basename(n.replace("\\", "/"))).strip(" .")[:90]
+    base, ext = os.path.splitext(n)
+    if ext.lower() not in PICS: base, ext = n or "picture", ".png"
+    out = base + ext; k = 2
+    while os.path.exists(os.path.join(LIB, out)): out = f"{base} {k}{ext}"; k += 1
+    return out
 def media():
     out = {}
     for f in (os.listdir(MEDIA) if os.path.isdir(MEDIA) else []):
         kind = f.rsplit(".", 1)[0]
-        if kind in ("logo", "flyer", "speaker"): out[kind] = f"/media/{f}?v={int(os.path.getmtime(os.path.join(MEDIA, f)))}"
+        if kind in KINDS: out[kind] = f"/media/{f}?v={int(os.path.getmtime(os.path.join(MEDIA, f)))}"
     return out
 def slides(text): return [x.strip() for x in re.split(r"\n\s*\n", text.replace("\r", "")) if x.strip()]
 def song_slide():
@@ -71,9 +88,10 @@ def studio(d):
     with lock:
         if hide_timer and (cmd != "show" or e != "ticker"): hide_timer.cancel(); hide_timer = None
         if cmd == "show":
-            if e not in MAIN + ("ticker",): raise ValueError("Unknown graphic")
+            if e not in MAIN + ("ticker", "brand", "picture"): raise ValueError("Unknown graphic")
             data = song_slide() if e == "lyrics" else d.get("data")
             if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
+            if e == "picture": data = {**live["on"].get("picture", {}), **{k: v for k, v in data.items() if k in ("h", "v")}}      # a wide and a tall picture can be up together
             if e in MAIN:
                 for k in MAIN: live["on"].pop(k, None)
             live["on"][e] = data
@@ -81,14 +99,45 @@ def studio(d):
             secs = int(d.get("secs") or 0)
             if e == "lower" and secs > 0:
                 hide_timer = threading.Timer(min(secs, 600), lambda: studio(dict(cmd="hide", el="lower"))); hide_timer.daemon = True; hide_timer.start()
-        elif cmd == "hide": live["on"].pop(e, None)
-        elif cmd == "clear": live["on"].clear()
+        elif cmd == "hide":
+            if e == "picture" and d.get("side") in ("h", "v") and "picture" in live["on"]:
+                live["on"]["picture"].pop(d["side"], None)
+                if not live["on"]["picture"]: live["on"].pop("picture")
+            else: live["on"].pop(e, None)
+        elif cmd == "clear":
+            for k in [k for k in live["on"] if k not in KEEP]: live["on"].pop(k)
         elif cmd == "last" and e in ("lyrics", "verse", "notes"): live["last"] = e
         elif cmd == "slide":
             conf["studio"]["song"]["slide"] = int(d["to"]); data = song_slide(); live["last"] = "lyrics"; save()
             if "lyrics" in live["on"]: live["on"]["lyrics"] = data
         else: raise ValueError("Unknown command")
     tell(); return "Done"
+class Cut:
+    """The background remover. The model is downloaded once, when you first use it."""
+    def __init__(self): self.busy = False; self.note = ""; self.lock = threading.Lock()
+    def state(self): return dict(ready=speech.cut_ready(), busy=self.busy, note=self.note)
+    def tell(self): push(dict(type="cut", cut=self.state()), "pictures")
+    def install(self):
+        if self.busy: return "Already downloading"
+        if speech.cut_ready(): return "Ready"
+        def run():
+            try: speech.install_cutout(lambda t: (setattr(self, "note", t), self.tell()))
+            except Exception as e: self.note = "Could not get the background remover: " + str(e)[:160]
+            finally: self.busy = False; self.tell()
+        self.busy = True; self.note = "Starting"; threading.Thread(target=run, daemon=True).start(); return "Downloading the background remover (44 MB)"
+    def mask(self, rgba):
+        if not speech.cut_ready(): raise OSError("Get the background remover first")
+        with self.lock:      # one picture at a time, so the stream keeps its power
+            r = subprocess.run([speech.PY, "-X", "utf8", os.path.join(HERE, "cutout.py"), speech.CUT], input=rgba, capture_output=True, timeout=120, **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+        if r.returncode or len(r.stdout) != 320 * 320: raise OSError("The background could not be removed: " + r.stderr.decode(errors="replace")[-200:])
+        return r.stdout
+def show_verse(v, vid=None):
+    """A verse picked from search: look it up again, so the version and numbering are right."""
+    b = scripture.book(str(v.get("book", "")))
+    if b is None: raise ValueError("Unknown book")
+    vid = vid if vid in scripture.NAMES else conf["listen"]["version"]
+    n = int(v.get("verse", 1)); last = int(v.get("end") or n)
+    return show_heard(heard.make(b, int(v.get("chapter", 1)), n, last, vid))
 def chat_link(u):
     """Turn a YouTube live link into its chat box link. Other links are used as they are."""
     m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|live/)|youtu\.be/|studio\.youtube\.com/video/)([\w-]{11})", u)
@@ -123,7 +172,7 @@ def show_heard(f):
             st["song"].update(i=f["song"], slide=f["slide"]); data = None
         save()
     return studio(dict(cmd="show", el="verse" if f["kind"] == "verse" else "lyrics", data=data))
-hear = ears.Ears(conf, push, show_heard); meter = av.Meter(); playing = dict(title="", at=0, length=0, count=0)
+cut = Cut(); hear = ears.Ears(conf, push, show_heard); meter = av.Meter(); playing = dict(title="", at=0, length=0, count=0)
 def step_verse(by):
     p = hear.ear.place
     if not p: raise ValueError("Show a verse first")
@@ -415,9 +464,10 @@ class H(BaseHTTPRequestHandler):
             except (OSError, OBSError, KeyError) as e: r = dict(open=False, why=str(e))
             r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
         if p == "/api/bible":
-            q = parse_qs(u.query)
-            try: return self.send(200, dict(verses=scripture.find(q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0])))
-            except ValueError as e: return self.send(200, dict(verses=[], error=str(e)))
+            q = parse_qs(u.query); text, v = q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0]
+            try: return self.send(200, scripture.suggest(text, v) if q.get("type") else dict(verses=scripture.find(text, v)))
+            except ValueError as e: return self.send(200, dict(verses=[], books=[], error=str(e)))
+        if p == "/api/bibles": return self.send(200, dict(versions=scripture.versions()))
         if p == "/api/lyrics":
             q = parse_qs(u.query)
             try: return self.send(200, dict(songs=lyrics.search(q.get("t", [""])[0], q.get("a", [""])[0])))
@@ -425,6 +475,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/levels": return self.send(200, meter.read())
         if p == "/api/music": return self.send(200, dict(music=conf["music"], files=av.songs(), now=playing, folder=av.MUSIC))
         if p.startswith("/music/"): return self.song(av.music_path(unquote(p[7:])))
+        if p == "/api/pictures": return self.send(200, dict(pictures=pictures(), cut=cut.state()))
+        if p.startswith("/pic/"):
+            f = os.path.join(LIB, os.path.basename(unquote(p[5:])))
+            if os.path.isfile(f) and f.lower().endswith(PICS): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1].lower(), "image/png"), extra=[("Cache-Control", "max-age=3600")])
+            return self.send(404, {"error": "not found"})
         if p.startswith("/media/"):
             f = os.path.join(MEDIA, os.path.basename(p))
             if os.path.isfile(f): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
@@ -490,7 +545,7 @@ class H(BaseHTTPRequestHandler):
             with lock: clients.remove(me)
     def upload(self, kind):
         n = int(self.headers.get("Content-Length", 0))
-        if kind not in ("logo", "flyer", "speaker"): return self.send(404, {"error": "unknown picture"})
+        if kind not in KINDS: return self.send(404, {"error": "unknown picture"})
         if n > 15_000_000: self.close_connection = True; return self.send(413, {"error": "That picture is too big. Use one under 15 MB."})
         b = self.rfile.read(n); ext = "png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if b[:3] == b"\xff\xd8\xff" else "webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else None
         if b and not ext: return self.send(400, {"error": "Use a PNG, JPG or WebP picture"})
@@ -503,6 +558,25 @@ class H(BaseHTTPRequestHandler):
         # The custom header stops other websites from pressing your buttons.
         if not self.ok_host() or self.headers.get("X-Naija") != "1": return self.send(403, {"error": "local only"})
         if self.path.startswith("/api/upload/"): return self.upload(self.path[12:])
+        if self.path.startswith("/api/pictures/add"):
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n < 30_000_000: self.close_connection = True; return self.send(413, {"error": "Use a picture under 30 MB"})
+            b = self.rfile.read(n); ext = ".png" if b[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg" if b[:3] == b"\xff\xd8\xff" else ".webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else None
+            if not ext: return self.send(400, {"error": "Use a PNG, JPG or WebP picture"})
+            os.makedirs(LIB, exist_ok=True); name = pic_name(os.path.splitext(parse_qs(urlparse(self.path).query).get("name", ["picture"])[0])[0] + ext)
+            with open(os.path.join(LIB, name), "wb") as f: f.write(b)
+            push(dict(type="pictures", pictures=pictures()), "pictures"); return self.send(200, {"ok": name + " added", "name": name})
+        if self.path == "/api/cutout":
+            n = int(self.headers.get("Content-Length", 0))
+            if n != 320 * 320 * 4: self.close_connection = True; return self.send(400, {"error": "wrong size"})
+            try: return self.send(200, cut.mask(self.rfile.read(n)), "application/octet-stream")
+            except OSError as e: return self.send(409, {"error": str(e)})
+        if self.path.startswith("/api/bibles/add"):
+            n = int(self.headers.get("Content-Length", 0)); q = parse_qs(urlparse(self.path).query)
+            if not 0 < n < 60_000_000: self.close_connection = True; return self.send(413, {"error": "Use a Bible file under 60 MB"})
+            try: vid = scripture.add(self.rfile.read(n), q.get("name", [""])[0], q.get("abbr", [""])[0])
+            except Exception as e: return self.send(400, {"error": "This Bible file could not be read: " + str(e)[:200]})
+            tell(); return self.send(200, {"ok": "Bible added", "id": vid})
         if self.path.startswith("/api/music/add"):
             try: return self.add_song()
             except ValueError as e: self.close_connection = True; return self.send(400, {"error": str(e)})
@@ -521,7 +595,7 @@ class H(BaseHTTPRequestHandler):
                 push(dict(type="playing", now=playing), "music"); return self.send(200, {"ok": "ok"})
             if p == "/api/listen":
                 c = d.get("cmd"); r = hear.install() if c == "install" else hear.stop() if c == "stop" else hear.start(listen_device()) if c == "start" else show_heard(hear.pick(d["id"])) if c == "show" else \
-                    step_verse(1 if d.get("by", 1) > 0 else -1) if c == "step" else show_heard(dict(d["verse"], kind="verse")) if c == "verse" else None
+                    step_verse(1 if d.get("by", 1) > 0 else -1) if c == "step" else show_verse(d.get("verse") or {}, d.get("v")) if c == "verse" else None
                 if c == "forget": hear.reset(); hear.tell(); r = "Cleared"
                 return self.send(200, {"ok": r or "Done"})
             if p == "/api/song/add":
@@ -532,6 +606,15 @@ class H(BaseHTTPRequestHandler):
                     if i is None: L.append(dict(title=t, text=x)); i = len(L) - 1
                     conf["studio"]["song"].update(i=i, slide=0); save()
                 tell(); return self.send(200, {"ok": t + " added to your songs", "i": i})
+            if p == "/api/pictures/remove":
+                f = os.path.join(LIB, os.path.basename(str(d.get("name", ""))))
+                if os.path.isfile(f) and f.lower().endswith(PICS): os.remove(f)
+                push(dict(type="pictures", pictures=pictures()), "pictures"); return self.send(200, {"ok": "Picture removed"})
+            if p == "/api/cutout/install": return self.send(200, {"ok": cut.install()})
+            if p == "/api/bibles/remove":
+                scripture.remove(str(d.get("id", "")))
+                if conf["listen"]["version"] not in scripture.NAMES: conf["listen"]["version"] = "kjv"; save()
+                tell(); return self.send(200, {"ok": "Bible removed"})
             if p == "/api/event":
                 if d.get("type") not in ("alert", "hype", "fx", "chat"): return self.send(400, {"error": "unknown event"})
                 push(d); return self.send(200, {"ok": "Sent"})

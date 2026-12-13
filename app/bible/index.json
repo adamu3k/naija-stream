@@ -1,0 +1,312 @@
+[
+ {
+  "id": "kjv",
+  "name": "King James Version",
+  "abbr": "KJV",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "Public domain",
+  "source": "https://ebible.org/details.php?id=eng-kjv2006",
+  "verses": 31102
+ },
+ {
+  "id": "web",
+  "name": "World English Bible",
+  "abbr": "WEB",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "Public domain",
+  "source": "https://ebible.org/details.php?id=eng-web",
+  "verses": 31098
+ },
+ {
+  "id": "asv",
+  "name": "American Standard Version 1901",
+  "abbr": "ASV",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=eng-asv",
+  "verses": 31086
+ },
+ {
+  "id": "bsb",
+  "name": "Berean Standard Bible",
+  "abbr": "BSB",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engbsb",
+  "verses": 31086
+ },
+ {
+  "id": "msb",
+  "name": "Majority Standard Bible",
+  "abbr": "MSB",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engmsb",
+  "verses": 31098
+ },
+ {
+  "id": "lsv",
+  "name": "Literal Standard Version",
+  "abbr": "LSV",
+  "lang": "English",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2020 Covenant Press",
+  "source": "https://ebible.org/details.php?id=englsv",
+  "verses": 31104
+ },
+ {
+  "id": "ylt",
+  "name": "Young's Literal Translation",
+  "abbr": "YLT",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engylt",
+  "verses": 31102
+ },
+ {
+  "id": "darby",
+  "name": "Darby Translation",
+  "abbr": "DARBY",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engDBY",
+  "verses": 31099
+ },
+ {
+  "id": "webster",
+  "name": "Webster Bible",
+  "abbr": "WBT",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engwebster",
+  "verses": 31102
+ },
+ {
+  "id": "bbe",
+  "name": "Bible in Basic English",
+  "abbr": "BBE",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engBBE",
+  "verses": 31102
+ },
+ {
+  "id": "geneva",
+  "name": "Geneva Bible 1599",
+  "abbr": "GNV",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=enggnv",
+  "verses": 31090
+ },
+ {
+  "id": "drb",
+  "name": "Douay-Rheims 1899",
+  "abbr": "DRB",
+  "lang": "English",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=engDRA",
+  "verses": 31438
+ },
+ {
+  "id": "t4t",
+  "name": "Translation for Translators",
+  "abbr": "T4T",
+  "lang": "English",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2008-2017 Ellis W. Deibler, Jr.",
+  "source": "https://ebible.org/details.php?id=eng-t4t",
+  "verses": 30640
+ },
+ {
+  "id": "fbv",
+  "name": "Free Bible Version",
+  "abbr": "FBV",
+  "lang": "English",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2018 Dr. Jonathan Gallagher",
+  "source": "https://ebible.org/details.php?id=engfbv",
+  "verses": 31087
+ },
+ {
+  "id": "twi",
+  "name": "Twi Bible (Akuapem)",
+  "abbr": "TWI",
+  "lang": "Twi",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 1996, 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=twi",
+  "verses": 31100
+ },
+ {
+  "id": "twi-asante",
+  "name": "Twi Bible (Asante)",
+  "abbr": "ASANTE",
+  "lang": "Twi",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 1996, 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=twiasante",
+  "verses": 31100
+ },
+ {
+  "id": "ewe",
+  "name": "Ewe Bible",
+  "abbr": "EWE",
+  "lang": "eʋegbe",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 1988, 2006, 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=ewe",
+  "verses": 31103
+ },
+ {
+  "id": "yoruba",
+  "name": "Yoruba Bible (Bibeli Mimọ)",
+  "abbr": "YOR",
+  "lang": "Yorùbá",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2009, 2017 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=yor",
+  "verses": 31087
+ },
+ {
+  "id": "igbo",
+  "name": "Igbo Bible",
+  "abbr": "IGBO",
+  "lang": "Igbo",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=ibo",
+  "verses": 31103
+ },
+ {
+  "id": "hausa",
+  "name": "Hausa Bible (Littafi Mai Tsarki)",
+  "abbr": "HAU",
+  "lang": "Hausa",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2009, 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=hausa",
+  "verses": 31087
+ },
+ {
+  "id": "swahili",
+  "name": "Swahili Bible (Kiswahili)",
+  "abbr": "SWA",
+  "lang": "Swahili",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 1984, 1989, 2009, 2015 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=swhonen",
+  "verses": 31103
+ },
+ {
+  "id": "lingala",
+  "name": "Lingala Bible",
+  "abbr": "LIN",
+  "lang": "Lingála",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2020 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=lin",
+  "verses": 31169
+ },
+ {
+  "id": "shona",
+  "name": "Shona Bible",
+  "abbr": "SNA",
+  "lang": "chiShona",
+  "licence": "Creative Commons Attribution Share Alike",
+  "copyright": "Copyright © 2005, 2018 Biblica, Inc.",
+  "source": "https://ebible.org/details.php?id=sna",
+  "verses": 31103
+ },
+ {
+  "id": "french",
+  "name": "French Louis Segond 1910",
+  "abbr": "LSG",
+  "lang": "French",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=fraLSG",
+  "verses": 31170
+ },
+ {
+  "id": "spanish",
+  "name": "Spanish Reina-Valera 1909",
+  "abbr": "RV1909",
+  "lang": "Spanish",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=spaRV1909",
+  "verses": 31084
+ },
+ {
+  "id": "portuguese",
+  "name": "Portuguese World Bible",
+  "abbr": "BLM",
+  "lang": "Portuguese",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=porbrbsl",
+  "verses": 31098
+ },
+ {
+  "id": "german",
+  "name": "German Luther Bible 1912",
+  "abbr": "LUT1912",
+  "lang": "German, Standard",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=deu1912",
+  "verses": 31102
+ },
+ {
+  "id": "arabic",
+  "name": "Arabic Van Dyck Bible",
+  "abbr": "SVD",
+  "lang": "Arabic",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=arb-vd",
+  "verses": 31104
+ },
+ {
+  "id": "chinese",
+  "name": "Chinese Union Version (simplified)",
+  "abbr": "CUVS",
+  "lang": "Chinese",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=cmn-cu89s",
+  "verses": 31021
+ },
+ {
+  "id": "korean",
+  "name": "Korean Bible 1910",
+  "abbr": "KOR1910",
+  "lang": "Korean",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=kor",
+  "verses": 30991
+ },
+ {
+  "id": "russian",
+  "name": "Russian Synodal Bible",
+  "abbr": "SYNOD",
+  "lang": "Russian",
+  "licence": "Public Domain",
+  "copyright": "public domain",
+  "source": "https://ebible.org/details.php?id=russyn",
+  "verses": 31169
+ }
+]

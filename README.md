@@ -1,6 +1,19 @@
 # Naija Stream
 A streaming setup for OBS: scenes and graphics for games and church, one control panel, a Bible and song dock that listens, and streaming to several platforms. Works on Windows and Linux. Everything runs on your own computer.
 
+## Install
+**Windows**: download `Naija-Stream-Setup.exe` from [Releases](https://github.com/adamu3k/naija-stream/releases) and open it. More below.
+
+**Linux** (Arch, Omarchy, Ubuntu, Debian, Fedora):
+```
+git clone https://github.com/adamu3k/naija-stream
+cd naija-stream
+./install.sh
+```
+It installs OBS and what it needs, builds the OBS plugins (Aitum Multistream, Aitum Vertical, Move Transition, Replay Source, Source Record, Shaderfilter, Composite Blur, Advanced Masks, Browser Transition, PipeWire Audio Capture), adds the scenes, the background service and a menu entry. Close OBS first. Building the plugins takes 5 to 15 minutes the first time; plugins you already have are kept. `./install.sh --help` lists the options. Run it again to update.
+
+On Windows, Browser Transition and PipeWire Audio Capture are not included: the first has no Windows version, and the second is for Linux only.
+
 ## Go live
 Open **Naija Stream**. It starts OBS, the control panel and your platform pages.
 1. Pick your game, or Church Service, in the panel.
@@ -40,7 +53,40 @@ With "Keep background music out of Twitch" on, Twitch gets track 4. If Twitch is
 - **NDI**: install DistroAV from https://distroav.org and the NDI Runtime it asks for, then restart OBS. NDI has its own licence, so it is not included.
 
 ## Graphics Studio
-Lower thirds, news ticker, Bible (King James and World English), lyrics, sermon notes, quotes, giving with a QR code, announcements and a run sheet. Enter shows the preview, Esc clears the screen, left and right arrows change the lyrics slide. Check giving numbers twice before showing them.
+Lower thirds, news ticker, Bible, lyrics, sermon notes, quotes, giving with a QR code, announcements, title cards, logo corner, your own pictures and a run sheet. Enter shows the preview, Esc clears the screen, left and right arrows change the lyrics slide. Check giving numbers twice before showing them.
+
+### Your church's look
+In **Church details**:
+- Add your logo, a second logo (for example the event or programme), and a background picture.
+- Choose the look. **Gold light** gives warm gold light with deep red. It is used for church scenes, verses, the ticker and title cards. **Standard** keeps the plain colours. If you add a background picture, church scenes use it, with the camera spots left clear.
+
+**Logo corner**: your logo, a line of words, and what is happening now (Praise and worship, Sermon, Offering and so on). Put it in any corner, or drag it anywhere on the preview, and change its size. It stays up when you clear the screen.
+
+**Title card**: a full-screen word like WELCOME or OFFERING over gold light, with your logos and a white band underneath.
+
+**Lower thirds**: the Gold speaker style has a label above the name (SPEAKER, THEME, HOST) and a photo of the person, with its background removed.
+
+### Adding your own graphics
+Open **My pictures** and press Add pictures. PNG, JPG or WebP files work, for example lower thirds or slides made in Photoshop or Canva.
+- A wide picture shows on the main stream and a tall one on the vertical stream. Use the screen sizes 1920 x 1080 and 1080 x 1920.
+- A PNG with clear parts shows the camera through the clear parts. "Fill the screen" stretches a picture to the whole screen.
+- **Remove background** cuts a person or logo out of a photo and saves it as a new picture. The first time, it downloads the remover (44 MB). It works offline after that and takes about a second.
+- **Use as** turns a picture into the logo, second logo, background, Welcome scene speaker or announcement flyer.
+- A person's photo for the Gold speaker lower third is chosen in Lower thirds.
+
+Pictures stay on your computer, in `Streaming/media/lib`.
+
+## Bible versions
+31 Bibles come with it. You can pick one in the Bible dock and in Graphics Studio.
+- **English**: KJV, WEB, ASV, BSB, MSB, LSV, YLT, Darby, Webster, BBE, Geneva 1599, Douay-Rheims, T4T and FBV.
+- **Africa**: Twi (Akuapem and Asante), Ewe, Yoruba, Igbo, Hausa, Swahili, Lingala and Shona.
+- **Other languages**: French, Spanish, Portuguese, German, Arabic, Chinese, Korean and Russian.
+
+They are public domain or free to share (CC BY-SA). NIV, NKJV, ESV and most modern versions are copyrighted, so they are not included.
+
+**Search as you type.** Type a few letters and the book is filled in (`joh` becomes John), Tab accepts it, then type `3:16` and press Enter to show the verse. Words work too: `faith hope` lists matching verses. Up and down arrows choose; Esc closes the list.
+
+**Add your own Bible.** In the dock, open "Add a Bible file". It accepts Zefania XML, OpenSong XML, OSIS XML, eBible VPL text, and JSON (for example from the scrollmapper bible_databases project on GitHub). It must have at least 1000 verses. Only add Bibles you are allowed to use.
 
 ## Good to know
 - Change names, colours or camera positions for good: edit `app/design.py`, close OBS, run `python3 app/build_obs.py fc26`. This replaces that game's scenes; old ones go to `backups`.
@@ -49,5 +95,5 @@ Lower thirds, news ticker, Bible (King James and World English), lyrics, sermon 
 - Stream keys are stored by OBS, never in this folder's code. `backups` can contain them: do not share that folder.
 
 ## For developers
-`python3 tests/test_heard.py` checks verse finding. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
+`python3 tests/test_heard.py` checks verse finding. `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
 Other people's work is listed in [THIRD-PARTY.md](THIRD-PARTY.md).

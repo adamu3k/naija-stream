@@ -17,7 +17,10 @@ input[type=range]{width:100%;accent-color:#12B76A;height:26px}
 <label><span>Show matches from <b id="mn"></b></span><input type="range" id="min" min="35" max="95" step="5"></label>
 <details><summary>Listening settings</summary><label>Listen to<select id="dev"></select></label><label>Put on screen by itself<select id="auto"><option value="0">Never. I will press it</option><option value="95">When 95% sure or more</option><option value="90">When 90% sure or more</option><option value="80">When 80% sure or more</option></select></label></details></div>
 <section data-s="bible"><h2>Heard verses</h2><div class="list" id="vh"></div><div class="two"><button id="pv">Previous verse</button><button id="nx">Next verse</button></div>
-<h2>Find a verse</h2><label>Verse or words<input id="q" placeholder="John 3:16, or words from it"></label><label>Bible<select id="ver"><option value="kjv">King James Version</option><option value="web">World English Bible</option></select></label><div class="list" id="vr"></div></section>
+<h2>Find a verse</h2><label>Bible<select id="ver"></select></label><label>Verse or words<input id="q" placeholder="Type jo for John, then 3:16. Or words"></label><div class="sugs" id="vr" hidden></div>
+<p class="mini">Up and down choose, Tab fills in the book, Enter shows it on screen.</p>
+<details id="addb"><summary>Add a Bible file</summary><p class="mini">Zefania or OpenSong XML, OSIS, eBible VPL text, or JSON. Only add Bibles you are allowed to use: NIV, NKJV, ESV and most modern versions need permission from their publisher.</p>
+<label>Name<input id="bn" placeholder="For example: My church Bible"></label><label>Short label on screen<input id="ba" maxlength="10" placeholder="ABC"></label><label>File<input type="file" id="bf" accept=".xml,.json,.txt,.osis,.xmm"></label><div class="list" id="mine"></div></details></section>
 <section data-s="songs"><h2>Heard songs</h2><div class="list" id="sh"></div>
 <h2 id="sn">Song</h2><div class="two"><button id="ps">Previous slide</button><button id="ns">Next slide</button></div><div class="sl" id="sl"></div>
 <h2>Your songs</h2><label>Find in your songs<input id="sf"></label><div class="list" id="lib"></div>
@@ -44,12 +47,12 @@ function heard(){$('go').textContent=H.busy?'Downloading':!H.ready?'Download spe
 onEvent(d=>{if(d.type==='heard'){H=d;heard()}if(d.type==='music'){M=d.music;files=d.files;music()}if(d.type==='playing'){now=d.now;music()}});
 $('go').onclick=()=>send('/api/listen',{cmd:!H.ready?'install':H.on?'stop':'start'});
 const listen=o=>{Object.assign(L,o);send('/api/settings',{listen:L},true)};
-$('min').oninput=e=>{$('mn').textContent=e.target.value+'%'};$('min').onchange=e=>listen({min:+e.target.value});$('auto').onchange=e=>listen({auto:+e.target.value});$('ver').onchange=e=>{listen({version:e.target.value});find()};
+$('min').oninput=e=>{$('mn').textContent=e.target.value+'%'};$('min').onchange=e=>listen({min:+e.target.value});$('auto').onchange=e=>listen({auto:+e.target.value});$('ver').onchange=e=>{listen({version:e.target.value});search.run()};
 $('dev').onchange=async e=>{listen({device:e.target.value});if(H.on){await new Promise(r=>setTimeout(r,200));send('/api/listen',{cmd:'start'},true)}};
 $('pv').onclick=()=>send('/api/listen',{cmd:'step',by:-1});$('nx').onclick=()=>send('/api/listen',{cmd:'step',by:1});
-let qt;const find=async()=>{const q=$('q').value.trim();if(q.length<3)return $('vr').replaceChildren();const r=await fetch(`/api/bible?q=${encodeURIComponent(q)}&v=${$('ver').value}`).then(r=>r.json()).catch(()=>({verses:[],error:'The stream app is not running'}));
-  $('vr').replaceChildren(...r.verses.map(v=>hit(v,()=>send('/api/listen',{cmd:'verse',verse:v}),false)));if(!r.verses.length)$('vr').append(el('p','mini',r.error||'No verse found'))};
-$('q').oninput=()=>{clearTimeout(qt);qt=setTimeout(find,250)};
+let qt;const search=bibleSearch($('q'),$('vr'),()=>$('ver').value,v=>send('/api/listen',{cmd:'verse',verse:v,v:$('ver').value}));
+async function mine(){const all=await bibleVersions($('ver'),L.version);$('mine').replaceChildren(...all.filter(v=>v.mine).map(v=>{const r=el('div','file'),b=el('button','',`${v.name} (${v.abbr})`),x=el('button','','Remove');b.disabled=true;x.onclick=async()=>{await send('/api/bibles/remove',{id:v.id});mine()};r.append(b,x);return r}))}
+$('bf').onchange=async e=>{const f=e.target.files[0];if(!f)return;say('Reading '+f.name);const r=await fetch(`/api/bibles/add?name=${encodeURIComponent($('bn').value||f.name.replace(/\.[^.]+$/,''))}&abbr=${encodeURIComponent($('ba').value)}`,{method:'POST',headers:{'X-Naija':'1'},body:f}).then(r=>r.json()).catch(()=>({error:'The stream app is not running'}));e.target.value='';say(r.ok||r.error,!!r.error);if(r.id){L.version=r.id;listen({version:r.id});await mine()}};
 const slide=i=>send('/api/studio',{cmd:'slide',to:i},true).then(()=>S.live.on.lyrics||post('/api/studio',{cmd:'show',el:'lyrics'}));
 $('ps').onclick=()=>slide(Math.max(0,S.studio.song.slide-1));$('ns').onclick=()=>slide(S.studio.song.slide+1);
 let sd='';function songs(){const g=S.studio.song,list=S.studio.songs,s=list[g.i],sl=slidesOf(s?.text),f=$('sf').value.toLowerCase(),k=JSON.stringify([g,list.length,s,f,!!airSong()]);if(k===sd)return;sd=k;$('sn').textContent=s?.title||'Song';
@@ -66,6 +69,6 @@ $('mp').onclick=()=>mus({cmd:M.on?'pause':'play'});$('mn2').onclick=()=>mus({cmd
 $('mf').onchange=async e=>{for(const f of e.target.files){say('Adding '+f.name);const r=await fetch('/api/music/add?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-Naija':'1'},body:f}).then(r=>r.json()).catch(()=>({error:'Could not add '+f.name}));say(r.ok||r.error,!!r.error)}e.target.value=''};
 $('clear').onclick=()=>send('/api/studio',{cmd:'clear'},true);
 async function devices(){const r=await fetch('/api/status').then(r=>r.json()).catch(()=>({}));const m=r.sound||{},list=[['','Same microphone as OBS']];if(m.mixer)list.push(['mixer','The mixer or sound card chosen in Stream control']);(m.mic?.devices||[]).filter(d=>d.id!=='default').forEach(d=>list.push([d.id,d.name]));if(document.activeElement===$('dev'))return;$('dev').replaceChildren(...list.map(([v,t])=>new Option(t,v)));if(L.device&&!list.some(x=>x[0]===L.device))$('dev').append(new Option('Saved device (OBS is closed)',L.device));$('dev').value=L.device||''}
-if(Q.get('tab'))document.body.classList.add('embed');let first=true;onState(()=>{if(first){first=false;L={...S.listen};$('min').value=L.min;$('mn').textContent=L.min+'%';$('auto').value=String(L.auto);$('ver').value=L.version;let t='bible';try{t=localStorage.dockTab||t}catch{}open(Q.get('tab')||t);devices();setInterval(devices,15000);fetch('/api/music').then(r=>r.json()).then(r=>{now=r.now;$('where').textContent='Folder: '+r.folder;music()})}
+if(Q.get('tab'))document.body.classList.add('embed');let first=true;onState(()=>{if(first){first=false;L={...S.listen};$('min').value=L.min;$('mn').textContent=L.min+'%';$('auto').value=String(L.auto);mine();let t='bible';try{t=localStorage.dockTab||t}catch{}open(Q.get('tab')||t);devices();setInterval(devices,15000);fetch('/api/music').then(r=>r.json()).then(r=>{now=r.now;$('where').textContent='Folder: '+r.folder;music()})}
   $('clear').disabled=!Object.keys(S.live.on).length;songs();heard()});
 </script></html>

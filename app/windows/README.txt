@@ -23,6 +23,22 @@ BIBLE, SONGS AND MUSIC
   find verses that are spoken. It works offline. Setup downloads the speech
   model once (57 MB).
 
+BIBLE VERSIONS AND SEARCH
+  31 Bibles come with it: English, Twi, Ewe, Yoruba, Igbo, Hausa, Swahili,
+  French and more. Choose one in the dock. Type joh, press Tab for John, type
+  3:16 and press Enter. "Add a Bible file" takes Zefania, OpenSong, OSIS,
+  eBible VPL or JSON files.
+
+YOUR OWN GRAPHICS AND LOGO
+  In the control panel open Graphics Studio.
+  - Church details: your logo, a second logo, a background picture, and the
+    Gold light look.
+  - Logo corner: logo and what is happening now, in any corner or anywhere.
+  - Title card: WELCOME, OFFERING and so on, full screen.
+  - My pictures: add PNG or JPG designs (1920 x 1080 wide, 1080 x 1920 tall)
+    and show them. Remove background cuts a person out of a photo; it
+    downloads 44 MB the first time.
+
 PHONE CAMERA
   In the control panel choose Phone over Wi-Fi and follow the steps shown. Press
   Allow if the Windows firewall asks.
