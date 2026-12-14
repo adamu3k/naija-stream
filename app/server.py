@@ -4,7 +4,7 @@ import base64, glob, hashlib, json, os, queue, shutil, struct, subprocess, sys, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import av, design, ears, heard, lyrics, plat, re, scripture, speech
+import av, design, ears, heard, health, lyrics, plat, re, scripture, speech
 from obsws import OBS, OBSError
 ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
 PLUG = plat.PLUGIN_CONFIG
@@ -456,6 +456,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/events": return self.events()
         if p == "/api/settings": return self.send(200, conf)
         if p == "/api/listen": return self.send(200, hear.state())
+        if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
             try:
                 o = OBS(4)
@@ -618,10 +619,32 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/event":
                 if d.get("type") not in ("alert", "hype", "fx", "chat"): return self.send(400, {"error": "unknown event"})
                 push(d); return self.send(200, {"ok": "Sent"})
+            if p == "/api/health": return self.send(200, health_cmd(d))
             if p.startswith("/api/do/"): return self.send(200, {"ok": action(p[8:], d)})
             self.send(404, {"error": "not found"})
         except ConnectionRefusedError: self.send(503, {"error": "OBS is not open"})
         except (OBSError, OSError, KeyError, ValueError, TypeError) as e: self.send(409, {"error": str(e)})
+
+def with_obs(fn):
+    """Run fn(o) with OBS when it is open, or fn(None) when it is closed."""
+    try: o = OBS(4)
+    except (OSError, OBSError): return fn(None)
+    try: return fn(o)
+    finally: o.close()
+def check_health(upload): return health.check(upload)
+def health_cmd(d):
+    c = d.get("cmd")
+    if c == "check": return check_health(bool(d.get("upload", True)))
+    if c == "fix":
+        notes = [health.fix_computer(), with_obs(health.fix_obs)]
+        return dict(check_health(False), ok=". ".join(notes))
+    if c == "quality": return dict(check_health(False), ok=with_obs(lambda o: health.set_quality(str(d.get("name")), o)))
+    if c == "tiktok":
+        def go(o):
+            if not o: raise OBSError("Open OBS first")
+            return health.tiktok(o, bool(d.get("on", True)))
+        return dict(ok=with_obs(go))
+    raise ValueError("Unknown command")
 
 def hotkeys():
     """Windows: Ctrl+Alt+F8 mic, F9 replay, F10 slow-mo, from inside any game."""

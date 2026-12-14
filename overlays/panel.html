@@ -5,13 +5,17 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 80px;display:grid;grid-tem
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .games button{min-height:70px;text-align:left;font-size:20px;line-height:1.1;font-weight:800;font-stretch:80%;border-left:10px solid var(--c);border-radius:0 6px 6px 0}
 .scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}.scenes button{text-align:left}
-ul{list-style:none;padding:0}li{padding:9px 0;border-top:1px solid #2B3268;display:flex;justify-content:space-between;gap:12px}.no{color:#FFC466}.yes{color:#5FE0A0}p+*,.row+p{margin-top:12px}
+ul{list-style:none;padding:0}li{padding:9px 0;border-top:1px solid #2B3268;display:flex;justify-content:space-between;gap:12px}.no{color:#FFC466}.yes{color:#5FE0A0}.checks b{display:block}.checks p{margin:3px 0 0;opacity:.8}.checks span{white-space:nowrap}p+*,.row+p{margin-top:12px}
 iframe{border:0;width:1920px;height:1080px;transform-origin:0 0;position:absolute}#pv{position:relative;overflow:hidden;aspect-ratio:16/9;background:#3a4a44}
 .cam{display:grid;gap:12px;margin-bottom:20px}.cam .how{background:var(--ink2);border-radius:6px;padding:12px 14px;display:grid;gap:8px}.cam code{font-size:17px;color:var(--cloth);overflow-wrap:anywhere;user-select:all}.s{display:grid;grid-template-columns:130px minmax(180px,1.4fr) minmax(150px,1fr) minmax(120px,1fr) 110px auto;gap:14px;align-items:end;padding:14px 0;border-top:1px solid #2B3268}.s b{font-size:18px;align-self:center}.lv{height:8px;background:var(--ink2);border-radius:4px;overflow:hidden;grid-column:1/-1}.lv i{display:block;height:100%;width:0;background:#12B76A;transition:width .15s}input[type=range]{width:100%;accent-color:#12B76A;height:42px}@media(max-width:1000px){.s{grid-template-columns:1fr 1fr}.s b{grid-column:1/-1}}</style>
 <header><h1>Naija Stream</h1><a href="/panel" aria-current="page">Stream control</a><a href="/studio">Graphics</a><a href="/dock" id="dk">Bible, songs and music</a><span class="sp" id="st">Checking OBS…</span><button id="mic">Mute mic</button><button id="rec">Record only</button><button id="live" disabled>Go live</button></header>
 <main>
 <section class="wide"><h2>Pick your game, or Church Service</h2><div class="games" id="games"></div></section>
 <section><h2>Camera and game picture</h2><div id="c1"></div><div id="c2"></div><div class="f"><label id="cpl">Console capture card<select id="cap"></select></label></div><p></p><div class="row"><button id="win">Choose game window on this PC</button></div></section>
+<section class="wide" id="health"><h2>Stream check</h2><p>Finds what makes a stream drop frames or show a red signal on this PC, and fixes it. The upload test sends 20 MB of random data to Cloudflare.</p>
+<div class="f"><label>Quality for every platform<select id="hq"></select></label></div><p></p>
+<div class="row"><button id="hc">Check this PC</button><button id="hf">Fix problems</button><button id="tt">Send vertical to TikTok LIVE Studio</button></div><ul id="hl" class="checks"></ul>
+<p>TikTok without a stream key: open TikTok LIVE Studio, choose Add source, Video capture device, OBS Virtual Camera. The vertical scenes go to TikTok while the main stream goes everywhere else.</p></section>
 <section><h2>Platforms</h2><ul id="plats"></ul><p>Add a stream key in OBS: Settings, Stream for the main one, and the Aitum Multistream and Vertical docks for the rest.</p></section>
 <section class="wide"><h2>Sound</h2><div id="snd"></div><label class="ck" style="margin-top:16px"><input type="checkbox" data-k="twitch_clean">Keep background music out of Twitch, so your saved videos are not muted</label><p>This starts the next time you open Naija Stream. To play background music, open Bible, songs and music at the top of this page.</p></section>
 <section class="wide"><h2>Scenes</h2><div class="scenes" id="scenes"></div></section>
@@ -72,6 +76,16 @@ setInterval(async()=>{if(document.hidden||!O.open||!O.sound)return;const v=await
 let ready=false;onState(async()=>{if(ready)return;ready=true;C=await fetch('/api/settings').then(r=>r.json());delete C.studio;wire();
   Object.entries(S.games).forEach(([k,g])=>{const b=el('button','',g.title);b.style.setProperty('--c',C.accents[k]||g.accent);b.dataset.c=g.collection;b.onclick=()=>act('collection',{name:g.collection});$('games').append(b)});
   [['confetti','Confetti'],['money','Spray money'],['fire','Fire'],['lightning','Lightning'],['fireworks','Fireworks'],['speed','Speed lines'],['hearts','Hearts'],['shake','Shake']].forEach(([k,n])=>{const b=el('button','',n);b.onclick=()=>post('/api/event',{type:'fx',name:k});$('fx').append(b)});$('ps').onchange=()=>look();size();look();poll();setInterval(poll,3000)});
+// ---- stream check ----
+const HS={true:['yes','OK'],null:['','Look'],false:['no','Problem']};let hbusy=false;
+function health(r){if(r.error)return say(r.error,true);if(r.ok)say(r.ok);const q=$('hq');if(!q.options.length){q.append(...Object.entries(r.choices).map(([k,t])=>new Option(t,k)))}if(document.activeElement!==q)q.value=r.quality||'';
+  $('hl').replaceChildren(...r.items.map(i=>{const l=el('li'),t=el('div');t.append(el('b','',i.title),el('p','',i.detail));const s=HS[String(i.ok)];l.append(t,el('span',s[0],s[1]));return l}))}
+async function hrun(b,d,wait){if(hbusy)return;hbusy=true;b.disabled=true;const o=b.textContent;b.textContent=wait;try{health(await post('/api/health',d))}finally{hbusy=false;b.disabled=false;b.textContent=o}}
+$('hc').onclick=()=>hrun($('hc'),{cmd:'check',upload:true},'Checking, about 20 seconds…');
+$('hf').onclick=()=>hrun($('hf'),{cmd:'fix'},'Fixing… choose Yes if Windows asks');
+$('hq').onchange=e=>hrun($('hc'),{cmd:'quality',name:e.target.value},'Changing quality…');
+$('tt').onclick=async()=>{const r=await post('/api/health',{cmd:'tiktok',on:true});say(r.ok||r.error,!!r.error)};
+fetch('/api/health').then(r=>r.json()).then(health).catch(()=>{});
 $('dk').onclick=e=>{e.preventDefault();window.open('/dock','naijadock','popup,width=430,height=960')};
 $('acc').oninput=e=>{C.accents[G]=e.target.value;store()};
 $('live').onclick=()=>act(O.live?'stop':'golive');$('rec').onclick=()=>act('record');$('mic').onclick=()=>act('mic');$('win').onclick=()=>act('window');

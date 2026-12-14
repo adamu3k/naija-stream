@@ -30,6 +30,16 @@ Open **Naija Stream**. It starts OBS, the control panel and your platform pages.
 Download `Naija-Stream-Setup.exe` from Releases and open it, or extract `Naija-Stream-Windows.zip` and double-click Install. Needs Windows 10 or 11 and OBS 33 or newer; if OBS is missing, setup can get it.
 Setup checks the processor and graphics card and chooses the video quality and encoder for them. Your own OBS scenes, profiles and keys stay. Windows may show "Windows protected your PC" because the file is not signed: choose More info, then Run anyway.
 
+## Stream check: no dropped frames, green signal
+In the control panel, **Stream check** finds what makes a stream drop frames or show a red or yellow signal, and fixes it.
+- **Check this PC** measures your upload speed (it sends 20 MB of random data to Cloudflare), looks at your OBS settings and your last streams, and lists what is wrong.
+- **Fix problems** turns off Killer network control, which limits how fast OBS may upload on many gaming laptops; sets the High performance power plan; lowers any bitrate a platform refuses (Facebook takes at most 6000 kbps); and lets OBS lower the quality for a moment instead of dropping frames. Windows asks for permission once.
+- **Quality for every platform**: 1080p 60 frames (6000 kbps), 1080p 30 (4500), 720p 60 (4500) or 720p 30 (3000). Every platform accepts these.
+- **Facebook refused the stream key**: Facebook keys stop working after each live. In Facebook Live Producer, copy a new key or turn on "Use a persistent stream key", then paste it in OBS, Settings, Stream.
+
+### TikTok with TikTok LIVE Studio
+TikTok LIVE Studio needs no stream key. Press **Send vertical to TikTok LIVE Studio**: the vertical scenes go to the OBS Virtual Camera. In TikTok LIVE Studio choose Add source, Video capture device, OBS Virtual Camera, then go live there. The main stream keeps going to YouTube, Facebook and the others.
+
 ## Bible, songs and music
 Open it from the top of the control panel. On Windows it is also inside OBS: Docks, Bible, Songs and Music.
 - **Listen** finds verses that are spoken, with how sure it is in percent. Press one to show it. Move the slider to hide weaker matches.
