@@ -172,7 +172,7 @@ class Index:
             if len(q) <= size: break
         return sorted(((round(100 * min(s, .99)), i) for i, s in best.items()), reverse=True)[:take]
 
-@functools.lru_cache(2)
+@functools.lru_cache(4)
 def verses(v):
     at = [(b, c + 1, n + 1) for b, bk in enumerate(S.bible(v)) for c, ch in enumerate(bk) for n, t in enumerate(ch) if t]
     B = S.bible(v); return Index([B[b][c - 1][n - 1] for b, c, n in at]), at
@@ -180,6 +180,16 @@ def verses(v):
 def quotes(text, version="kjv"):
     ix, at = verses(version)
     return [dict(make(*at[i], None, version), score=s, why="Words") for s, i in ix.search(text)]
+
+PARAPHRASE = ("t4t", "bbe")      # meaning-based and plain-English Bibles: closest to how a preacher retells a verse
+def paraphrase(text, version="kjv"):
+    """Verses said in other words. Compared with plain-English Bibles, shown in your chosen version."""
+    out = []
+    for u in PARAPHRASE:
+        if u == version or u not in S.NAMES: continue
+        ix, at = verses(u)
+        out += [dict(make(*at[i], None, version), score=round(s * .95), why="Paraphrase") for s, i in ix.search(text)]
+    return out
 
 class Songs:
     """Your song library. Rebuilt only when it changes."""

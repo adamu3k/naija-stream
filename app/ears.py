@@ -25,6 +25,7 @@ class Ears:
         self.stop(); self.reset(); self.note = "Starting"
         self.p = subprocess.Popen([speech.PY, "-X", "utf8", os.path.join(plat.APP, "listen.py"), speech.MODEL, device or "default"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                   text=True, encoding="utf-8", cwd=plat.APP, creationflags=0x08000000 if os.name == "nt" else 0)
+        if self.conf["listen"].get("paraphrase", True): threading.Thread(target=lambda: [heard.verses(u) for u in heard.PARAPHRASE], daemon=True).start()      # ready before the first sentence
         threading.Thread(target=self.read, args=(self.p,), daemon=True).start(); threading.Thread(target=self.think, args=(self.p,), daemon=True).start(); self.tell(); return "Listening"
     def stop(self):
         p, self.p = self.p, None
@@ -59,6 +60,7 @@ class Ears:
             before, now, final = job; s = self.conf["listen"]; v = s["version"]
             tail = " ".join((before + " " + now).split()[-40:])
             found = self.ear.references(now, v, final) + heard.quotes(tail, v)
+            if s.get("paraphrase", True): found += heard.paraphrase(tail, v)
             if s["songs"]: found += self.songs.find(tail, self.conf["studio"]["songs"])
             self.add([f for f in found if f["score"] >= 35], final); time.sleep(.12)
 

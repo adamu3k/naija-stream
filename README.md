@@ -26,6 +26,12 @@ Open **Naija Stream**. It starts OBS, the control panel and your platform pages.
 | Super+F9 | Ctrl+Alt+F9 | Instant replay (last 30 seconds) |
 | Super+F10 | Ctrl+Alt+F10 | Slow-motion replay |
 
+### OBS status
+The panel and the dock say exactly what is going on: **OBS is ready**, **OBS is closed**, **OBS is open and still starting**, or **OBS is open, but its remote control is off**. For the last one press **Fix OBS connection**, then restart OBS. A setting that one profile lacks, like the replay buffer, no longer makes the panel think OBS is closed.
+
+### Updates
+In the control panel, **Updates**, press **Check for updates**. It lists what changed since your version. **Update now** downloads the newest version from GitHub, keeps a copy of the old one in `Streaming/backups`, and restarts Naija Stream. Your settings, pictures, songs, music, Bibles you added and recordings stay as they are.
+
 ## Windows
 Download `Naija-Stream-Setup.exe` from Releases and open it, or extract `Naija-Stream-Windows.zip` and double-click Install. Needs Windows 10 or 11 and OBS 33 or newer; if OBS is missing, setup can get it.
 Setup checks the processor and graphics card and chooses the video quality and encoder for them. Your own OBS scenes, profiles and keys stay. Windows may show "Windows protected your PC" because the file is not signed: choose More info, then Run anyway.
@@ -33,6 +39,8 @@ Setup checks the processor and graphics card and chooses the video quality and e
 ## Stream check: no dropped frames, green signal
 In the control panel, **Stream check** finds what makes a stream drop frames or show a red or yellow signal, and fixes it.
 - **Check this PC** measures your upload speed (it sends 20 MB of random data to Cloudflare), looks at your OBS settings and your last streams, and lists what is wrong.
+- It also checks that OBS answers, Cloudflare WARP (if installed), free space for recordings and the replay buffer.
+- **Cloudflare WARP**: on some internet lines the route to YouTube and Facebook is slow even when the line is fast. On one Ghana line a test stream dropped 61% of frames without WARP and 0% with it. Install the free 1.1.1.1 / WARP app and connect it before you go live; Fix connects it if it is installed.
 - **Fix problems** turns off Killer network control, which limits how fast OBS may upload on many gaming laptops; sets the High performance power plan; lowers any bitrate a platform refuses (Facebook takes at most 6000 kbps); and lets OBS lower the quality for a moment instead of dropping frames. Windows asks for permission once.
 - **Quality for every platform**: 1080p 60 frames (6000 kbps), 1080p 30 (4500), 720p 60 (4500) or 720p 30 (3000). Every platform accepts these.
 - **Facebook refused the stream key**: Facebook keys stop working after each live. In Facebook Live Producer, copy a new key or turn on "Use a persistent stream key", then paste it in OBS, Settings, Stream.
@@ -44,8 +52,14 @@ TikTok LIVE Studio needs no stream key. Press **Send vertical to TikTok LIVE Stu
 Open it from the top of the control panel. On Windows it is also inside OBS: Docks, Bible, Songs and Music.
 - **Listen** finds verses that are spoken, with how sure it is in percent. Press one to show it. Move the slider to hide weaker matches.
 - **Listening settings**: which sound to listen to, and whether very sure matches go on screen by themselves.
+- **Paraphrase**: verses said in other words are found too. What is heard is also compared with T4T (a meaning-based Bible) and BBE (Bible in Basic English), and the verse is shown in your chosen Bible. Turn it off in Listening settings.
+- **How a verse appears**: a box above the lower part of the screen, or a pop-up bar at the bottom. Choose it in Listening settings or in Graphics Studio, Bible.
+- **Find a song**: type a title or any line. Matching slides are listed as you type; up and down choose, Enter shows that slide. Nothing saved? The last choice searches online.
 - **Songs**: search lyrics online by title and artist, then press a slide to show it. Songs you have saved are recognised when they are sung. Songs you have not saved must be searched by name.
 - **Music**: add your own files as background music. It gets quieter while you talk.
+- **Cameras**: choose camera 1 and camera 2, mute the mic, record, and switch scenes, without leaving the dock.
+
+The dock fits any width. Made narrow, the tabs turn into icons and the buttons stack, so it can sit beside the OBS preview. The dot in the tab bar is green when OBS is ready, red when live, and yellow while OBS starts.
 
 Listening works offline; no sound leaves the computer. It understands English. Online lyrics come from lrclib.net, and only the title and artist you type are sent. Your church or channel needs its own licence to show song lyrics.
 
@@ -68,9 +82,9 @@ Lower thirds, news ticker, Bible, lyrics, sermon notes, quotes, giving with a QR
 ### Your church's look
 In **Church details**:
 - Add your logo, a second logo (for example the event or programme), and a background picture.
-- Choose the look. **Gold light** gives warm gold light with deep red. It is used for church scenes, verses, the ticker and title cards. **Standard** keeps the plain colours. If you add a background picture, church scenes use it, with the camera spots left clear.
+- Choose the look. **Gold light** gives warm gold light with deep red. It is used for church scenes, verses, the ticker and title cards. **Standard** keeps the plain colours. There are also Royal (purple and gold), Ocean, Emerald, Kente, Wine, Sunrise, Midnight silver, Teal and Harvest. If you add a background picture, church scenes use it, with the camera spots left clear.
 
-**Logo corner**: your logo, a line of words, and what is happening now (Praise and worship, Sermon, Offering and so on). Put it in any corner, or drag it anywhere on the preview, and change its size. It stays up when you clear the screen.
+**Logo corner**: your logo, a line of words, and what is happening now (Praise and worship, Sermon, Offering and so on). Put it in any corner, or drag it anywhere on the preview, and change its size. It stays up when you clear the screen. The **second logo** has its own place and size: next to the first logo, any corner, or anywhere you drag it (choose "Drag moves: second logo" first).
 
 **Title card**: a full-screen word like WELCOME or OFFERING over gold light, with your logos and a white band underneath.
 
@@ -81,7 +95,7 @@ Open **My pictures** and press Add pictures. PNG, JPG or WebP files work, for ex
 - A wide picture shows on the main stream and a tall one on the vertical stream. Use the screen sizes 1920 x 1080 and 1080 x 1920.
 - A PNG with clear parts shows the camera through the clear parts. "Fill the screen" stretches a picture to the whole screen.
 - **Remove background** cuts a person or logo out of a photo and saves it as a new picture. The first time, it downloads the remover (44 MB). It works offline after that and takes about a second.
-- **Use as** turns a picture into the logo, second logo, background, Welcome scene speaker or announcement flyer.
+- **Use as** turns a picture into the logo, second logo, background, Welcome scene picture or announcement flyer. **In use now**, at the top of My pictures, shows each of them with a **Remove** button. The Welcome scene picture is also shown, with Remove, in Lower thirds.
 - A person's photo for the Gold speaker lower third is chosen in Lower thirds.
 
 Pictures stay on your computer, in `Streaming/media/lib`.

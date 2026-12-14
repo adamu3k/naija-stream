@@ -24,10 +24,21 @@ function adire(line,op){
 }
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-Naija':'1'},body:JSON.stringify(b||{})}).then(r=>r.json());
 
+// Church looks. Each sets the colours of every church graphic; Gold light also adds warm light behind title cards.
+const LOOKS={standard:{n:'Standard (blue and gold)'},glory:{n:'Gold light (gold and deep red)',c:{accent:'#F2B451',a2:'#FFE08C',ink:'#5A0707',ink2:'#8E120E',soft:'#FFD9A0'}},
+  royal:{n:'Royal (purple and gold)',c:{accent:'#E8B830',a2:'#FFE38A',ink:'#2A0F4A',ink2:'#4B1E80',soft:'#D9C8F5'}},
+  ocean:{n:'Ocean (navy and sky blue)',c:{accent:'#38BDF8',a2:'#A5E4FF',ink:'#0A1F3D',ink2:'#123A6B',soft:'#C4DDF5'}},
+  emerald:{n:'Emerald (green and gold)',c:{accent:'#F5C542',a2:'#FFE59A',ink:'#06301F',ink2:'#0E5236',soft:'#BFE8D2'}},
+  kente:{n:'Kente (black, gold, green, red)',c:{accent:'#F4B400',a2:'#3DBE6A',ink:'#141414',ink2:'#2B2B2B',soft:'#FFD966'}},
+  wine:{n:'Wine (burgundy and rose)',c:{accent:'#F49AB5',a2:'#FFD0DD',ink:'#3B0A1C',ink2:'#651532',soft:'#F3C6D4'}},
+  sunrise:{n:'Sunrise (orange and cream)',c:{accent:'#FF8A3D',a2:'#FFD9A8',ink:'#3A1606',ink2:'#6B2A0C',soft:'#FFE1C4'}},
+  silver:{n:'Midnight silver (black and silver)',c:{accent:'#D6DAE3',a2:'#FFFFFF',ink:'#0E1016',ink2:'#232733',soft:'#B9BFCC'}},
+  teal:{n:'Teal (teal and coral)',c:{accent:'#FF7A6B',a2:'#FFC2B8',ink:'#063238',ink2:'#0B4F57',soft:'#BDE6E6'}},
+  harvest:{n:'Harvest (brown and wheat)',c:{accent:'#E9C46A',a2:'#F7E3A8',ink:'#2E1D10',ink2:'#4F3420',soft:'#EED9B9'}}};
 // Colours for this game, with your own accent on top.
 function theme(game){const g=S.games[game]||S.games.variety,r=document.documentElement.style;r.setProperty('--accent',S.accents[game]||g.accent);for(const k of['a2','ink','ink2','soft'])r.setProperty('--'+k,g[k]);
-  const gl=g.kind==='church'&&S.studio?.look==='glory';document.body.classList.toggle('glory',gl);
-  if(gl)for(const[k,v]of Object.entries({accent:'#F2B451',a2:'#FFE08C',ink:'#5A0707',ink2:'#8E120E',soft:'#FFD9A0'}))r.setProperty('--'+k,v);
+  const lk=g.kind==='church'?S.studio?.look:'',gl=lk==='glory';document.body.classList.toggle('glory',gl);
+  if(LOOKS[lk]?.c)for(const[k,v]of Object.entries(LOOKS[lk].c))r.setProperty('--'+k,v);
   document.body.classList.toggle('church',g.kind==='church');document.body.classList.toggle('still',!S.motion);return g}
 const initials=n=>(n||'').replace(/^(pastor|rev\.?|dr\.?|bishop|apostle|prophet|elder|deacon|mr\.?|mrs\.?|ms\.?)\s+/i,'').split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
 // Twi, Ga and Ewe letters are missing from the main fonts, so those lines switch font as a whole.
@@ -59,3 +70,23 @@ function bibleSearch(q,box,ver,pick){let items=[],at=-1,seq=0,t,last='';
 async function bibleVersions(sel,value){const r=await fetch('/api/bibles').then(r=>r.json()).catch(()=>({versions:[]}));const groups={};
   for(const v of r.versions){const g=v.mine?'Added by you':v.lang==='English'?'English':'Other languages';(groups[g]||=[]).push(v)}
   sel.replaceChildren(...['English','Other languages','Added by you'].filter(g=>groups[g]).map(g=>{const o=el('optgroup');o.label=g;o.append(...groups[g].map(v=>new Option(`${v.name} (${v.abbr})`,v.id)));return o}));if(value)sel.value=value;if(!sel.value)sel.value='kjv';return r.versions}
+// Song search with type-ahead, like the Bible search. Finds titles and the words of every slide.
+// Up and down choose, Enter shows the chosen slide on screen, Esc closes. pick(song index, slide) shows one; online(text) searches lyrics online.
+function songSearch(q,box,list,pick,online){let items=[],at=-1,t;
+  const norm=x=>(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+  const draw=()=>{box.replaceChildren(...items.map((x,i)=>{const b=el('button','sug'+(i===at?' at':''));b.type='button';b.tabIndex=-1;
+      if(x.web){b.append(el('b','','Search online: '+x.web),el('span','','Get the words from the internet'));b.onclick=()=>online(x.web)}
+      else{b.append(el('b','',x.title+(x.n>1?`  (slide ${x.slide+1})`:'')),el('span','',x.text));b.onclick=()=>pick(x.i,x.slide)}
+      return b}));box.hidden=!items.length;box.querySelector('.at')?.scrollIntoView({block:'nearest'})};
+  function run(){const w=norm(q.value);if(!w){items=[];return draw()}const words=w.split(' '),out=[];
+    list().forEach((s,i)=>{const sl=slidesOf(s.text),title=norm(s.title),tScore=title.startsWith(w)?3:title.includes(w)?2:words.every(x=>title.includes(x))?1.5:0;
+      sl.forEach((x,j)=>{const n=norm(x);let sc=n.includes(w)?2:words.every(y=>n.includes(y))?1:0;if(tScore&&j===0)sc=Math.max(sc,tScore+1);if(sc)out.push({i,slide:j,n:sl.length,title:s.title,text:x.split('\n').slice(0,2).join(' / '),sc})});
+      if(tScore&&!sl.length)out.push({i,slide:0,n:0,title:s.title,text:'No words yet',sc:tScore})});
+    items=out.sort((a,b)=>b.sc-a.sc).slice(0,30);if(online&&w.length>2)items.push({web:q.value.trim()});at=items.length?0:-1;draw()}
+  q.setAttribute('autocomplete','off');q.setAttribute('spellcheck','false');
+  q.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(run,60)});
+  q.addEventListener('keydown',e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(!items.length)return;e.preventDefault();at=(at+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;draw()}
+    else if(e.key==='Enter'){e.preventDefault();const x=items[at];if(x?.web)online(x.web);else if(x)pick(x.i,x.slide)}
+    else if(e.key==='Escape'){items=[];draw()}});
+  q.addEventListener('focus',()=>{if(q.value.trim())run()});
+  return{run,clear(){q.value='';items=[];draw()}}}

@@ -144,23 +144,64 @@ def last_streams(n=6):
     for f in sorted(glob.glob(os.path.join(LOGS, "*.txt")), key=os.path.getmtime, reverse=True)[:n]:
         try: t = open(f, encoding="utf-8", errors="replace").read()
         except OSError: continue
-        tried = {}      # each stream's own numbers: "attempted" comes just before its "dropped" line
+        tried = {}; mine = []      # each stream's own numbers: "attempted" comes just before its "dropped" line
         for l in t.splitlines():
-            a = re.search(r"Output '((?![^']*(?:file|record|virtualcam|Replay))[^']*)': Total frames output: \d+ \((\d+) attempted\)", l, re.I)
-            if a: tried[a.group(1)] = int(a.group(2)); out.append(dict(kind="drops", output=a.group(1), pct=0.0, log=os.path.basename(f))); continue
+            a = re.search(r"(?:(\d\d:\d\d):\d\d\.\d+: )?Output '((?![^']*(?:file|record|virtualcam|Replay))[^']*)': Total frames output: (\d+)(?: \((\d+) attempted\))?", l, re.I)
+            if a:      # with nothing dropped OBS leaves out "attempted"
+                tried[a.group(2)] = int(a.group(4) or a.group(3)); mine.append(dict(kind="drops", output=a.group(2), pct=0.0, log=os.path.basename(f), at=a.group(1))); continue
             b = re.search(r"Output '([^']*)': Number of dropped frames due to insufficient bandwidth/connection stalls: (\d+)", l)
-            if b and tried.get(b.group(1)): out[-1]["pct"] = round(100 * int(b.group(2)) / tried.pop(b.group(1)), 1)
+            if b and tried.get(b.group(1)): mine[-1]["pct"] = round(100 * int(b.group(2)) / tried.pop(b.group(1)), 1)
+        out += mine[::-1]      # newest first
         for url in re.findall(r"Connection to (\S+) failed: -3", t):
             out.append(dict(kind="refused", platform=platform_of(url) or url, log=os.path.basename(f)))
     return out
 
 # ---- the check ----
+WARP = r"C:\Program Files\Cloudflare\Cloudflare WARP\warp-cli.exe"
+def warp():
+    """Cloudflare WARP: None when it is not installed, else True when connected."""
+    if os.name != "nt" or not os.path.isfile(WARP): return None
+    return "Connected" in run(WARP, "--accept-tos", "status")
+def obs_link():
+    """(running, answers): is OBS open, and does its remote control answer?"""
+    if not plat.obs_running(): return False, False
+    try:
+        from obsws import OBS
+        o = OBS(4); o.close(); return True, True
+    except Exception: return True, False
+def free_gb(path):
+    try:
+        import shutil
+        return round(shutil.disk_usage(path).free / 1e9)
+    except OSError: return None
+def replay_enabled(d):
+    ini = ini_read(os.path.join(d, "basic.ini")); adv = ini.get("Output", {}).get("Mode") == "Advanced"
+    return ini.get("AdvOut" if adv else "SimpleOutput", {}).get("RecRB", "false") == "true"
+
 def item(key, ok, title, detail, fix=""):
     return dict(key=key, ok=ok, title=title, detail=detail, fix=fix)
 
 def check(upload=True):
     """Everything the Stream check part of the panel shows. ok: True good, None worth a look, False a problem."""
     out = []; d = profile_dir(); m = main_settings(d) if d else None
+    running, answers = obs_link()
+    out.append(item("obs", True if answers else None if not running else False, "OBS: " + ("open and answering" if answers else "closed" if not running else "open, but not answering"),
+        "Naija Stream can see and control OBS." if answers else "Open OBS to check everything." if not running
+        else "OBS is running but its remote control (WebSocket) does not answer. Press Fix OBS connection at the top, then restart OBS.", ""))
+    w = warp()
+    if w is not None:
+        out.append(item("warp", True if w else None, "Cloudflare WARP: " + ("connected" if w else "not connected"),
+            "Your stream goes through Cloudflare's fast route to YouTube and Facebook. Leave it on while you are live." if w
+            else "On this internet line the normal route to YouTube and Facebook is slow; with WARP on, a test stream went from 61% dropped frames to 0%. Fix connects it.", "" if w else "warp"))
+    gb = free_gb(os.path.join(plat.ROOT, "Recordings") if os.path.isdir(os.path.join(plat.ROOT, "Recordings")) else plat.ROOT)
+    if gb is not None:
+        out.append(item("disk", True if gb >= 30 else None if gb >= 10 else False, f"Free space for recordings: {gb} GB",
+            "Enough for many hours of recording." if gb >= 30 else "A 2-hour 1080p recording needs about 5 to 10 GB. Delete or move old recordings soon." if gb >= 10
+            else "Recording may stop in the middle of a service. Move old recordings to another drive first.", ""))
+    if d:
+        rb = replay_enabled(d)
+        out.append(item("replay", True if rb else None, "Replay buffer: " + ("on" if rb else "off"),
+            "Instant replay and highlights can save the last moments." if rb else "Instant replay needs the replay buffer. It is off in this OBS profile; everything else works. Fix turns it on.", "" if rb else "obs"))
     k = services()
     out.append(item("killer", not k, "Killer network control" if k else "No upload limits from Killer",
         "Killer software on this PC limits how fast OBS may upload. This is the usual cause of a red signal and dropped frames on a fast line. Running: " + ", ".join(k) if k
@@ -190,9 +231,10 @@ def check(upload=True):
                 f"Your streams need about {need:.1f} Mbps." + (" That leaves plenty of room." if up >= need * 1.5 else " Choose a lower quality or fewer platforms.")))
     hist = last_streams(); drops = [h for h in hist if h["kind"] == "drops"]; refused = sorted({h["platform"] for h in hist if h["kind"] == "refused"})
     if drops:
-        w = max(drops, key=lambda h: h["pct"])
-        out.append(item("history", w["pct"] < 1 or (None if w["pct"] < 5 else False), f"Recent streams: up to {w['pct']}% frames dropped",
-            "Under 1% is fine. A high number with fast internet comes from limits on this PC, which this check fixes." if w["pct"] >= 1 else "Your recent streams were smooth.", ""))
+        w = drops[0]; worst = max(h["pct"] for h in drops)
+        out.append(item("history", w["pct"] < 1 or (None if w["pct"] < 5 else False), f"Last stream: {w['pct']}% frames dropped",
+            ("Under 1% is fine. A high number with fast internet comes from limits on this PC or a slow route; this check fixes both." if w["pct"] >= 1 else "Your last stream was smooth.")
+            + (f" Worst of your recent streams: {worst}%." if worst > w["pct"] + 1 else ""), ""))
     for p in refused:
         out.append(item("refused:" + p, False, f"{(p or 'A platform').title()} refused the stream key",
             "The key was not accepted. Facebook keys stop working after each live: in Facebook Live Producer copy a new key, or turn on 'Use a persistent stream key', then paste it in OBS." if p == "facebook"
@@ -213,6 +255,7 @@ if ($LASTEXITCODE) { powercfg /duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c6
 def fix_computer():
     """Stop Killer's upload limits and choose the High performance plan. Windows asks for permission once."""
     if os.name != "nt": return "Nothing to change on this computer"
+    if warp() is False: run(WARP, "--accept-tos", "connect")
     k = services(); _, high = power()
     if not high: run("powercfg", "/setactive", HIGH_POWER[0]); _, high = power()      # allowed without admin on most PCs
     if not k: return "Power plan set to High performance" if high else "Nothing to fix on this PC"
@@ -234,6 +277,12 @@ def fix_obs(o=None):
     m = main_settings(d)
     if o: o.call("SetProfileParameter", parameterCategory="Output", parameterName="DynamicBitrate", parameterValue="true")
     else: ini_set(os.path.join(d, "basic.ini"), {"Output": {"DynamicBitrate": "true"}})
+    if not replay_enabled(d):
+        sec = "AdvOut" if m["advanced"] else "SimpleOutput"
+        if not o: ini_set(os.path.join(d, "basic.ini"), {sec: {"RecRB": "true"}}); done.append("replay buffer on")
+        elif not o.call("GetStreamStatus")["outputActive"] and not o.call("GetRecordStatus")["outputActive"]:
+            o.call("SetProfileParameter", parameterCategory=sec, parameterName="RecRB", parameterValue="true"); reload_profile(o, m["name"]); done.append("replay buffer on")
+        else: done.append("stop the stream, then press Fix again to turn on the replay buffer")
     cap = LIMIT.get(m["platform"])
     if cap and m["kbps"] > cap: set_bitrate(d, m, cap, o); done.append(f"main stream {cap} kbps")
     if not o or not plat.obs_running():

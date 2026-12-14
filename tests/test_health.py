@@ -21,9 +21,10 @@ open(os.path.join(d, "a.txt"), "w").write(
     "Output 'adv_stream': Number of dropped frames due to insufficient bandwidth/connection stalls: 3065 (65.3%)\n"
     "Output 'adv_file_output': Total frames output: 24070\n"
     "Output 'adv_stream': Total frames output: 1000 (1000 attempted)\n"
+    "16:13:32.503: Output 'adv_stream': Total frames output: 7492\n"
     "Connection to rtmps://rtmp-api.facebook.com:443/rtmp/ failed: -3\n")
 h = health.last_streams()
-check("dropped frames per stream", [x["pct"] for x in h if x["kind"] == "drops"] == [65.3, 0.0])
+check("dropped frames per stream", [x["pct"] for x in h if x["kind"] == "drops"] == [0.0, 0.0, 65.3])      # newest first; no "attempted" means nothing dropped
 check("refused key found", any(x["kind"] == "refused" and x["platform"] == "facebook" for x in h))
 check("quality presets", all(q["kbps"] <= health.LIMIT["facebook"] for q in health.QUALITY.values()))
 sys.exit(1 if bad else 0)

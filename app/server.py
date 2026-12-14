@@ -4,7 +4,7 @@ import base64, glob, hashlib, json, os, queue, shutil, struct, subprocess, sys, 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import av, design, ears, heard, health, lyrics, plat, re, scripture, speech
+import av, design, ears, heard, health, lyrics, plat, re, scripture, speech, update
 from obsws import OBS, OBSError
 ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
 PLUG = plat.PLUGIN_CONFIG
@@ -21,7 +21,7 @@ DEFAULT = dict(
   alerts_url="", chat_url="", record_with_stream=True, go_vertical=True, twitch_clean=True,
   platforms=["https://studio.youtube.com", "https://dashboard.twitch.tv/stream-manager", "https://kick.com/dashboard/stream",
              "https://www.facebook.com/live/producer", "https://www.tiktok.com/live/producer"])
-DEFAULT["listen"] = dict(min=45, auto=0, songs=True, version="kjv", device="")      # accuracy in percent; auto 0 = never by itself
+DEFAULT["listen"] = dict(min=45, auto=0, songs=True, version="kjv", device="", paraphrase=True)      # accuracy in percent; auto 0 = never by itself
 DEFAULT["music"] = dict(on=False, volume=40, shuffle=True, duck=True, file="")
 DEFAULT["devices"] = {}                  # cameras and sound you picked; used in every scene collection
 DEFAULT["studio"] = dict(
@@ -41,7 +41,7 @@ DEFAULT["studio"] = dict(
   announce=dict(title="Midweek service", when="Wednesday, 6:30 PM", text="Join us in person or online."),
   cues=[],
   look="standard",      # "glory": warm gold light, white and deep red, like a church event flyer
-  brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass"),
+  brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass", pos2="tl", x2=12, y2=6, size2=100),
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
   pics=dict(fit="overlay"))
 SECRET = ("alerts_url", "chat_url", "devices")   # never sent to overlays
@@ -53,7 +53,10 @@ def load():
     try: s.update(json.load(open(CONF, encoding="utf-8")))
     except FileNotFoundError: pass
     for k, v in DEFAULT["studio"].items(): s["studio"].setdefault(k, v)
-    for k, v in DEFAULT["studio"]["church"].items(): s["studio"]["church"].setdefault(k, v)
+    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker"):      # new settings inside older saved ones
+        if isinstance(s["studio"].get(part), dict):
+            for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
+    for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
@@ -166,7 +169,7 @@ def show_heard(f):
     """Put a verse or song slide from the list on screen."""
     with lock:
         st = conf["studio"]
-        if f["kind"] == "verse": st["verse"].update(ref=f["ref"], text=f["text"], version=f["version"]); hear.ear.at(f["b"], f["c"], f.get("end") or f["v"]); data = dict(ref=f["ref"], text=f["text"], version=f["version"])
+        if f["kind"] == "verse": st["verse"].update(ref=f["ref"], text=f["text"], version=f["version"]); hear.ear.at(f["b"], f["c"], f.get("end") or f["v"]); data = dict(ref=f["ref"], text=f["text"], version=f["version"], style=st["verse"].get("style", "box"))
         else:
             if not 0 <= f["song"] < len(st["songs"]): raise ValueError("That song was removed")
             st["song"].update(i=f["song"], slide=f["slide"]); data = None
@@ -240,28 +243,75 @@ def cameras(o=None):
         except OSError: pass
     return out
 
+def replay_on(o):
+    """Is the replay buffer running? False when it is switched off in this OBS profile."""
+    try: return o.call("GetReplayBufferStatus")["outputActive"]
+    except OBSError: return False
+def replay_start(o):
+    try: o.call("StartReplayBuffer"); return True
+    except OBSError: return False      # not switched on in OBS: Settings, Output, Replay Buffer
+def safe(fn, default=None):
+    try: return fn()
+    except (OBSError, KeyError, IndexError, TypeError, ValueError): return default
+
 opened = None
 def remember(o, name):
     """A different collection was opened: put your cameras and sound into it."""
     global opened
     if name != opened: opened = name; av.apply(o, conf["devices"], conf["music"]["duck"])
 def status(o):
-    cols = o.call("GetSceneCollectionList"); remember(o, cols["currentSceneCollectionName"]); prof = o.call("GetProfileList"); st = o.call("GetStreamStatus"); stats = o.call("GetStats")
-    service, has = main_key(o)
-    vs = vendor(o, "aitum-vertical-canvas", "status") if conf["go_vertical"] else {}
+    """Everything the panel shows. One part that fails (a plugin missing, replay buffer off) never hides the rest."""
+    cols = o.call("GetSceneCollectionList"); safe(lambda: remember(o, cols["currentSceneCollectionName"])); prof = o.call("GetProfileList")
+    st = safe(lambda: o.call("GetStreamStatus"), {}); stats = safe(lambda: o.call("GetStats"), {})
+    service, has = safe(lambda: main_key(o), ("Main", False))
+    vs = safe(lambda: vendor(o, "aitum-vertical-canvas", "status"), {}) if conf["go_vertical"] else {}
     plats = [dict(name=service, ready=has, main=True)] + [dict(name=n, ready=k and e) for n, k, e in extra_outputs(prof["currentProfileName"])] \
           + [dict(name=n, ready=k and e, vertical=True) for n, k, e in vertical_outputs()]
     inputs = {i["inputName"]: i for i in o.call("GetInputList")["inputs"]}
-    get = lambda n: o.call("GetInputSettings", inputName=n)["inputSettings"] if n in inputs else {}
+    get = lambda n: safe(lambda: o.call("GetInputSettings", inputName=n)["inputSettings"], {}) if n in inputs else {}
+    scenes = safe(lambda: o.call("GetSceneList")["scenes"], [])
     return dict(open=True, collection=cols["currentSceneCollectionName"], collections=cols["sceneCollections"],
-        profile=prof["currentProfileName"], profiles=prof["profiles"], live=st["outputActive"], timecode=st["outputTimecode"],
-        recording=o.call("GetRecordStatus")["outputActive"], replay=o.call("GetReplayBufferStatus")["outputActive"],
-        scene=o.call("GetCurrentProgramScene")["sceneName"], vertical_live=bool(vs.get("streaming")), platforms=plats,
-        scenes=[s["sceneName"] for s in reversed(o.call("GetSceneList")["scenes"]) if not s["sceneName"].startswith("[")],
-        cameras=cameras(o), camera=get("Webcam").get(plat.CAMKEY, ""), camera2=get("Webcam 2").get(plat.CAMKEY, "") if "Webcam 2" in inputs else None, capture=get("Capture Card").get(plat.CAMKEY, "") if "Capture Card" in inputs else None, window="[Game]" in [s["sceneName"] for s in o.call("GetSceneList")["scenes"]],
-        sound=av.sound(o, conf), net=dict(address=av.address(), ndi=av.has_ndi(o), cams={str(n): dict(type=conf["devices"].get(f"cam{n}", {}).get("type", "usb"), link=conf["devices"].get(f"cam{n}", {}).get("link", ""), ok=av.camera_state(o, n)) for n in (1, 2) if "Webcam" + av.tail(n) in inputs}),
-        mic_muted=o.call("GetInputMute", inputName="Mic")["inputMuted"] if "Mic" in inputs else None,
-        fps=round(stats["activeFps"]), cpu=round(stats["cpuUsage"]), dropped=st["outputSkippedFrames"], lag=stats["renderSkippedFrames"])
+        profile=prof["currentProfileName"], profiles=prof["profiles"], live=st.get("outputActive", False), timecode=st.get("outputTimecode", "00:00:00"),
+        recording=safe(lambda: o.call("GetRecordStatus")["outputActive"], False), replay=replay_on(o),
+        scene=safe(lambda: o.call("GetCurrentProgramScene")["sceneName"], ""), vertical_live=bool(vs.get("streaming")), platforms=plats,
+        scenes=[x["sceneName"] for x in reversed(scenes) if not x["sceneName"].startswith("[")],
+        cameras=safe(lambda: cameras(o), []), camera=get("Webcam").get(plat.CAMKEY, ""), camera2=get("Webcam 2").get(plat.CAMKEY, "") if "Webcam 2" in inputs else None, capture=get("Capture Card").get(plat.CAMKEY, "") if "Capture Card" in inputs else None, window="[Game]" in [x["sceneName"] for x in scenes],
+        sound=safe(lambda: av.sound(o, conf), {}), net=dict(address=av.address(), ndi=safe(lambda: av.has_ndi(o), False), cams={str(n): dict(type=conf["devices"].get(f"cam{n}", {}).get("type", "usb"), link=conf["devices"].get(f"cam{n}", {}).get("link", ""), ok=safe(lambda: av.camera_state(o, n), False)) for n in (1, 2) if "Webcam" + av.tail(n) in inputs}),
+        mic_muted=safe(lambda: o.call("GetInputMute", inputName="Mic")["inputMuted"]) if "Mic" in inputs else None,
+        fps=round(stats.get("activeFps", 0)), cpu=round(stats.get("cpuUsage", 0)), dropped=st.get("outputSkippedFrames", 0), lag=stats.get("renderSkippedFrames", 0))
+
+def why_closed(e):
+    """OBS did not answer. Say why in plain words, so 'closed' only means closed."""
+    if not plat.obs_running(): return dict(open=False, running=False, why="OBS is closed")
+    try: cfg = json.load(open(os.path.join(PLUG, "obs-websocket", "config.json"), encoding="utf-8"))
+    except (OSError, ValueError): cfg = {}
+    if cfg and not cfg.get("server_enabled", True): return dict(open=False, running=True, fix="websocket", why="OBS is open, but its remote control is off. Press Fix, then restart OBS.")
+    if "password" in str(e): return dict(open=False, running=True, fix="websocket", why="OBS is open, but refused the password. Press Fix, then restart OBS.")
+    return dict(open=False, running=True, why="OBS is open and still starting, or busy. Trying again.", detail=str(e)[:200])
+STAT = dict(at=0, r=None); stat_lock = threading.Lock()
+def obs_status():
+    """Cached for a second, so several pages asking at once cost OBS one round of questions."""
+    with stat_lock:
+        if STAT["r"] and time.time() - STAT["at"] < 1.0: return STAT["r"]
+        r = None
+        for attempt in (1, 2):      # OBS can be slow to answer while a scene loads
+            try:
+                o = OBS(6)
+                try: r = status(o); break
+                finally: o.close()
+            except (OSError, OBSError, KeyError) as e:
+                r = why_closed(e)
+                if not r["running"]: break
+                time.sleep(.4)
+        STAT.update(at=time.time(), r=r); return r
+def fix_websocket():
+    f = os.path.join(PLUG, "obs-websocket", "config.json")
+    try: cfg = json.load(open(f, encoding="utf-8"))
+    except (OSError, ValueError): cfg = {}
+    cfg.update(server_enabled=True, server_port=cfg.get("server_port", 4455))
+    if cfg.get("auth_required") and not cfg.get("server_password"): cfg["auth_required"] = False
+    os.makedirs(os.path.dirname(f), exist_ok=True); json.dump(cfg, open(f, "w", encoding="utf-8"), indent=1)
+    return "Remote control switched on. Close OBS and open it again."
 
 def listen_device():
     """What to listen to: your choice in the dock, or the microphone OBS uses. Windows knows sound devices by name."""
@@ -298,7 +348,7 @@ def go_live(o):
             (started if r.get("success") else notes).append(name)
     if conf["go_vertical"] and any(k and e for _, k, e in vertical_outputs()):
         vendor(o, "aitum-vertical-canvas", "start_streaming"); started.append("Vertical")
-    if not o.call("GetReplayBufferStatus")["outputActive"]: o.call("StartReplayBuffer")
+    if not replay_on(o): replay_start(o)
     if conf["record_with_stream"] and not o.call("GetRecordStatus")["outputActive"]: o.call("StartRecord")
     return "Live on " + ", ".join(started) + (". Did not start: " + ", ".join(notes) if notes else "")
 
@@ -308,7 +358,7 @@ def stop_all(o):
         if key and on: vendor(o, "aitum-multistream", "stop_output", name=name)
     if vertical_outputs(): vendor(o, "aitum-vertical-canvas", "stop_streaming")
     if o.call("GetStreamStatus")["outputActive"]: o.call("StopStream")
-    if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer")
+    if replay_on(o): safe(lambda: o.call("StopReplayBuffer"))
     if o.call("GetRecordStatus")["outputActive"]: o.call("StopRecord")
     return "Stream and recording stopped"
 
@@ -334,8 +384,9 @@ def play(files, scene, speed):
 def replay(o, slow):
     if not replay_lock.acquire(blocking=False): return "A replay is already playing"
     try:
-        if not o.call("GetReplayBufferStatus")["outputActive"]:
-            o.call("StartReplayBuffer"); replay_lock.release()
+        if not replay_on(o):
+            ok = replay_start(o); replay_lock.release()
+            if not ok: raise OBSError("Replay buffer is switched off in this OBS profile. In OBS open Settings, Output, Replay Buffer and tick Enable.")
             return "Replay was off, so I turned it on. Press again after the next big moment."
         def last():
             try: return o.call("GetLastReplayBufferReplay").get("savedReplayPath")
@@ -376,16 +427,16 @@ def action(a, d):
             raise OBSError("These scenes have no replay. Choose a game first.")
         if a == "golive": return go_live(o)
         if a == "stop": return stop_all(o)
-        if a == "scene": o.call("SetCurrentProgramScene", sceneName=d["name"]); return d["name"]
+        if a == "scene": o.call("SetCurrentProgramScene", sceneName=d["name"]); STAT["at"] = 0; return d["name"]
         if a == "collection":
             if o.call("GetStreamStatus")["outputActive"] or o.call("GetRecordStatus")["outputActive"]:
                 raise OBSError("Stop the stream or recording before you change game")
-            if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer"); time.sleep(1)
+            if replay_on(o): safe(lambda: o.call("StopReplayBuffer")); time.sleep(1)
             o.call("SetCurrentSceneCollection", sceneCollectionName=d["name"]); return d["name"] + " loaded"
         if a == "profile":
             if o.call("GetStreamStatus")["outputActive"] or o.call("GetRecordStatus")["outputActive"]:
                 raise OBSError("Stop the stream or recording before you change quality")
-            if o.call("GetReplayBufferStatus")["outputActive"]: o.call("StopReplayBuffer"); time.sleep(1)
+            if replay_on(o): safe(lambda: o.call("StopReplayBuffer")); time.sleep(1)
             o.call("SetCurrentProfile", profileName=d["name"]); return d["name"]
         if a == "record": o.call("ToggleRecord"); return "Recording toggled"
         if a == "replay": return replay(o, bool(d.get("slow")))
@@ -458,12 +509,8 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/listen": return self.send(200, hear.state())
         if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
-            try:
-                o = OBS(4)
-                try: r = status(o)
-                finally: o.close()
-            except (OSError, OBSError, KeyError) as e: r = dict(open=False, why=str(e))
-            r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
+            r = dict(obs_status()); r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
+        if p == "/api/update": return self.send(200, update.check())
         if p == "/api/bible":
             q = parse_qs(u.query); text, v = q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0]
             try: return self.send(200, scripture.suggest(text, v) if q.get("type") else dict(verses=scripture.find(text, v)))
@@ -620,7 +667,11 @@ class H(BaseHTTPRequestHandler):
                 if d.get("type") not in ("alert", "hype", "fx", "chat"): return self.send(400, {"error": "unknown event"})
                 push(d); return self.send(200, {"ok": "Sent"})
             if p == "/api/health": return self.send(200, health_cmd(d))
-            if p.startswith("/api/do/"): return self.send(200, {"ok": action(p[8:], d)})
+            if p == "/api/update":
+                if d.get("cmd") != "apply": raise ValueError("Unknown command")
+                r = update.apply(); threading.Timer(1.5, update.restart).start(); return self.send(200, r)
+            if p == "/api/obs/fix": return self.send(200, {"ok": fix_websocket()})
+            if p.startswith("/api/do/"): r = action(p[8:], d); STAT["at"] = 0; return self.send(200, {"ok": r})
             self.send(404, {"error": "not found"})
         except ConnectionRefusedError: self.send(503, {"error": "OBS is not open"})
         except (OBSError, OSError, KeyError, ValueError, TypeError) as e: self.send(409, {"error": str(e)})
@@ -662,5 +713,10 @@ if __name__ == "__main__":
     if os.name == "nt": threading.Thread(target=hotkeys, daemon=True).start()
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"     # on Windows this would let two copies run at once
     ThreadingHTTPServer.request_queue_size = 256     # a whole scene collection connects at once
-    s = ThreadingHTTPServer(("127.0.0.1", design.PORT), H); s.daemon_threads = True
+    for wait in range(40):      # after an update the old copy needs a moment to let go of the port
+        try: s = ThreadingHTTPServer(("127.0.0.1", design.PORT), H); break
+        except OSError:
+            if wait == 39: raise
+            time.sleep(.5)
+    s.daemon_threads = True
     print(f"Naija Stream on http://127.0.0.1:{design.PORT}", flush=True); s.serve_forever()
