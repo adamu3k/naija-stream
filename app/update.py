@@ -39,17 +39,29 @@ def apply():
     top = z.namelist()[0].split("/")[0] + "/"
     files = [(n, n[len(top):]) for n in z.namelist() if not n.endswith("/") and n[len(top):].startswith(PARTS) and not n[len(top):].startswith(KEEP)]
     if not any(r == "app/server.py" for _, r in files): raise OSError("The download looks broken. Nothing was changed.")
+    def same(f, data):
+        try:
+            with open(f, "rb") as h: old = h.read()
+        except OSError: return False
+        return old == data or old.replace(b"\r\n", b"\n") == data.replace(b"\r\n", b"\n")
+    todo = [(r, z.read(n)) for n, r in files]; todo = [(r, d) for r, d in todo if not same(os.path.join(ROOT, r), d)]      # unchanged files are left alone; OBS may be using them
     back = os.path.join(ROOT, "backups", "before-update-" + time.strftime("%Y%m%d-%H%M%S"))
-    for _, r in files:      # keep the old copy first
+    for r, _ in todo:      # keep the old copy first
         f = os.path.join(ROOT, r)
         if os.path.isfile(f): os.makedirs(os.path.dirname(os.path.join(back, r)), exist_ok=True); shutil.copy2(f, os.path.join(back, r))
-    for n, r in files:
-        f = os.path.join(ROOT, r); os.makedirs(os.path.dirname(f), exist_ok=True)
-        tmp = f + ".new"
-        with open(tmp, "wb") as h: h.write(z.read(n))
-        os.replace(tmp, f)
+    busy = []
+    for r, data in todo:
+        f = os.path.join(ROOT, r); os.makedirs(os.path.dirname(f), exist_ok=True); tmp = f + ".new"
+        try:
+            with open(tmp, "wb") as h: h.write(data)
+            os.replace(tmp, f)
+        except PermissionError:      # open in OBS right now
+            busy.append(r)
+            try: os.remove(tmp)
+            except OSError: pass
+    if busy: return dict(ok=f"Updated {len(todo) - len(busy)} files. {len(busy)} are in use by OBS ({', '.join(os.path.basename(b) for b in busy[:3])}): close OBS and press Update now again to finish.", restart=bool(len(todo) - len(busy)), backup=back)
     json.dump(dict(commit=sha, date=date, installed=time.strftime("%Y-%m-%d %H:%M")), open(VERSION, "w", encoding="utf-8"), indent=1)
-    return dict(ok=f"Updated to {sha[:7]} ({date}). Naija Stream restarts now; this page reloads by itself.", restart=True, backup=back)
+    return dict(ok=f"Updated to {sha[:7]} ({date}): {len(todo)} files changed. Naija Stream restarts now; this page reloads by itself.", restart=True, backup=back)
 
 def restart():
     """Start a fresh copy of the server, then stop this one. The new copy waits for the port."""
