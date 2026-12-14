@@ -47,6 +47,6 @@ if W.obs_exe():
     else:
         time.sleep(5); s = json.loads(get("/api/status")); kinds = o.call("GetInputKindList")["inputKinds"]
         check("OBS scenes loaded", len(o.call("GetSceneList")["scenes"]) >= 18); check("OBS plugins loaded", "replay_source" in kinds, str(len(kinds)))
-        check("sound inputs", set(s["sound"]) == {"mic", "mixer", "desktop"}); print("live:", o.call("GetStreamStatus")["outputActive"])
+        check("sound inputs", set(s["sound"]) == {"mic", "mixer", "desktop", "music"}); print("live:", o.call("GetStreamStatus")["outputActive"])
         o.close()
 print("\n%d failed" % len(bad)); sys.exit(bool(bad))
