@@ -39,7 +39,19 @@ const LOOKS={standard:{n:'Standard (blue and gold)'},glory:{n:'Gold light (gold 
 function theme(game){const g=S.games[game]||S.games.variety,r=document.documentElement.style;r.setProperty('--accent',S.accents[game]||g.accent);for(const k of['a2','ink','ink2','soft'])r.setProperty('--'+k,g[k]);
   const lk=g.kind==='church'?S.studio?.look:'',gl=lk==='glory';document.body.classList.toggle('glory',gl);
   if(LOOKS[lk]?.c)for(const[k,v]of Object.entries(LOOKS[lk].c))r.setProperty('--'+k,v);
-  document.body.classList.toggle('church',g.kind==='church');document.body.classList.toggle('still',!S.motion);return g}
+  document.body.classList.toggle('church',g.kind==='church');document.body.classList.toggle('still',!S.motion);fonts();return g}
+// Your fonts: added font files, or fonts installed on this PC (used by name). Text size: percent for all, times percent per graphic.
+let fontsDone='';function fonts(){const t=S.studio?.text||{},list=JSON.stringify(S.fonts||[]);
+  if(list!==fontsDone){fontsDone=list;let st=document.getElementById('myfonts');if(!st){st=document.createElement('style');st.id='myfonts';document.head.append(st)}
+    st.textContent=(S.fonts||[]).map(f=>`@font-face{font-family:"${fontName(f)}";src:url("/myfonts/${encodeURIComponent(f)}")}`).join('\n')}
+  const r=document.documentElement.style,q=n=>`"${n.replace(/"/g,'')}",NotoSans,sans-serif`;
+  document.body.classList.toggle('tf',!!t.font);document.body.classList.toggle('hf',!!t.head);if(t.font)r.setProperty('--tf',q(t.font));if(t.head)r.setProperty('--hf',q(t.head))}
+const fontName=f=>f.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ');
+const TS=k=>((S.studio?.text?.scale||100)/100)*((S.studio?.text?.[k]||100)/100);
+// Bigger or smaller writing on the control pages: A- and A+ next to the title. Remembered on this PC.
+addEventListener('DOMContentLoaded',()=>{const h=document.querySelector('header');if(!h||document.body.classList.contains('embed'))return;
+  const z=()=>{let v=1;try{v=+localStorage.uiZoom||1}catch{}document.body.style.zoom=v;return v},set=d=>{const v=Math.max(.8,Math.min(1.8,Math.round((z()+d)*10)/10));try{localStorage.uiZoom=v}catch{}z();dispatchEvent(new Event('resize'))};
+  const w=el('span','zoom');for(const[t,d,n]of[['A−',-.1,'Smaller writing'],['A+',.1,'Bigger writing']]){const b=el('button','',t);b.type='button';b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>set(d);w.append(b)}h.append(w);z()});
 const initials=n=>(n||'').replace(/^(pastor|rev\.?|dr\.?|bishop|apostle|prophet|elder|deacon|mr\.?|mrs\.?|ms\.?)\s+/i,'').split(/\s+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
 // Twi, Ga and Ewe letters are missing from the main fonts, so those lines switch font as a whole.
 const localFont=t=>/[ɛɔƐƆŋŊɖƉƒƑɣƔʋƲ]/.test(t)?'NotoSans':'';
@@ -90,3 +102,9 @@ function songSearch(q,box,list,pick,online){let items=[],at=-1,t;
     else if(e.key==='Escape'){items=[];draw()}});
   q.addEventListener('focus',()=>{if(q.value.trim())run()});
   return{run,clear(){q.value='';items=[];draw()}}}
+// Giving QR code: your link, the giving details as text (a phone shows them when scanned), or your own QR picture.
+function givingQR(g,size){const how=g.qr||(g.link?'link':'none');
+  if(how==='picture'&&S.media.qr){const i=Object.assign(new Image(),{src:S.media.qr,alt:''});i.style.width=i.style.height=size+'px';return i}
+  if(how==='link'&&g.link)return qr(g.link,size);
+  if(how==='details'){const t=[g.title,...g.items.filter(i=>i.v).map(i=>`${i.k}: ${i.v}`),g.link||''].filter(Boolean).join('\n');return t?qr(t,size):null}
+  return null}

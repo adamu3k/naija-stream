@@ -11,13 +11,16 @@ input[type=range]{width:100%;accent-color:#12B76A;height:26px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}#title{font-size:18px;font-weight:700;overflow-wrap:anywhere}
 .file{display:flex;gap:6px}.file button:first-child{flex:1;text-align:left;font-weight:500;overflow-wrap:anywhere;min-width:0}
 /* tabs with icons; when the dock is narrow only the icons stay, so nothing is cut off */
-header{position:sticky;top:0;z-index:5;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}header::-webkit-scrollbar{display:none}
+header{position:sticky;top:0;z-index:5;flex-wrap:wrap;row-gap:6px}header .zoom{margin-left:auto}header .zoom button{min-height:30px;padding:3px 8px}header::-webkit-scrollbar{display:none}
 header button{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap}header svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #dot{width:10px;height:10px;border-radius:50%;background:#6B7280;flex:none;margin-left:4px}#dot.ready{background:#12B76A}#dot.live{background:#E5484D;box-shadow:0 0 8px #E5484D}#dot.wait{background:#F5B83D}
 .scn{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.scn button{text-align:left;font-weight:500;font-size:14px;min-height:34px;padding:6px 9px;overflow-wrap:anywhere}
 #obs{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#obs p{margin:0;flex:1;min-width:140px}.ok{color:#5FE0A0}.bad2{color:#FFC466}
 @media(max-width:360px){header button span{display:none}header button{padding:7px 9px}main{padding:10px 8px 40px;gap:12px}}
 @media(max-width:300px){body{font-size:14px}.two{grid-template-columns:1fr}.hit{grid-template-columns:40px minmax(0,1fr);gap:6px;padding:7px}.hit .pc{font-size:16px}.hit b{font-size:15px}h2{font-size:15px}button{padding:6px 9px;min-height:34px}.scn{grid-template-columns:1fr 1fr}input:not([type=checkbox]):not([type=range]),select{font-size:14px!important;padding:6px!important}}
+.snd{display:grid;gap:8px;padding:12px 0;border-top:1px solid #343C78}.snd .top{display:flex;align-items:center;gap:8px}.snd .top b{flex:1;font-size:16px}.snd .top button{min-height:32px;padding:4px 12px}.snd .lv{height:12px;min-width:0}.snd .lv i{transition:width .1s}.snd .two label{font-size:13px}.snd input[type=range]{height:22px}
+.yt{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:8px;align-items:center}.yt img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;background:#000}.yt button.t{text-align:left;font-weight:500;padding:4px 8px;min-height:0;background:none}.yt button.t:hover{background:#272E66}.yt button.t small{display:block;color:var(--soft);font-size:12px}.yt .x{min-height:30px;padding:4px 9px}
+@media(max-width:300px){.yt{grid-template-columns:64px minmax(0,1fr) auto}.yt img{width:64px}}
 @media(max-height:420px){main{gap:10px}#said{min-height:1.4em;max-height:2.8em}}
 </style>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -25,8 +28,9 @@ header button{display:inline-flex;align-items:center;gap:6px;flex:none;white-spa
 <symbol id="i-songs" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
 <symbol id="i-music" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></symbol>
 <symbol id="i-cams" viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
 <symbol id="i-clear" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol></defs></svg>
-<header><button data-t="bible" title="Bible"><svg><use href="#i-bible"/></svg><span>Bible</span></button><button data-t="songs" title="Songs"><svg><use href="#i-songs"/></svg><span>Songs</span></button><button data-t="music" title="Background music"><svg><use href="#i-music"/></svg><span>Music</span></button><button data-t="cams" title="Cameras and scenes"><svg><use href="#i-cams"/></svg><span>Cameras</span></button><i id="dot" title="Checking OBS"></i><button class="off" id="clear" disabled title="Clear screen"><svg><use href="#i-clear"/></svg><span>Clear</span></button></header>
+<header><button data-t="bible" title="Bible"><svg><use href="#i-bible"/></svg><span>Bible</span></button><button data-t="songs" title="Songs"><svg><use href="#i-songs"/></svg><span>Songs</span></button><button data-t="music" title="Background music"><svg><use href="#i-music"/></svg><span>Music</span></button><button data-t="sound" title="Sound: hear yourself"><svg><use href="#i-sound"/></svg><span>Sound</span></button><button data-t="cams" title="Cameras and scenes"><svg><use href="#i-cams"/></svg><span>Cameras</span></button><i id="dot" title="Checking OBS"></i><button class="off" id="clear" disabled title="Clear screen"><svg><use href="#i-clear"/></svg><span>Clear</span></button></header>
 <main>
 <div id="ear"><div class="r"><button id="go" class="go">Listen</button><div class="lv" role="img" aria-label="Sound level"><i id="lv"></i></div></div><p id="note"></p><div id="said" aria-live="off"></div>
 <label><span>Show matches from <b id="mn"></b></span><input type="range" id="min" min="35" max="95" step="5"></label>
@@ -47,7 +51,14 @@ header button{display:inline-flex;align-items:center;gap:6px;flex:none;white-spa
 <label><span>Music volume <b id="mvt"></b></span><input type="range" id="mv" min="0" max="100"></label>
 <label class="ck"><input type="checkbox" id="ms">Shuffle</label><label class="ck"><input type="checkbox" id="md">Turn down while I talk</label>
 <p class="mini">This music is left out of the "No music" audio track, so your Twitch video can stay clean. You will not hear it on this PC unless you press the headphones icon in OBS.</p>
-<label>Add music files<input type="file" id="mf" accept="audio/*,.flac,.opus" multiple></label><div class="list" id="files"></div><p class="mini" id="where"></p></section>
+<div class="two"><button id="srcf">My music files</button><button id="srcy">YouTube</button></div>
+<div id="ffiles"><label>Add music files<input type="file" id="mf" accept="audio/*,.flac,.opus" multiple></label><div class="list" id="files"></div><p class="mini" id="where"></p></div>
+<div id="fyt" hidden><label>Search YouTube, or paste a YouTube link<input id="yq" placeholder="Song name or link"></label><button id="yg">Search</button><div class="list" id="yr"></div>
+<h2>YouTube list</h2><div class="list" id="yl"></div>
+<details id="ykd"><summary>YouTube settings</summary><p class="mini">Pasting a link always works. To search by name, add a free YouTube API key once: open console.cloud.google.com, create a project, enable "YouTube Data API v3", then Credentials, Create credentials, API key. Paste it here. It stays on this PC.</p><label>API key<input type="password" id="yk" autocomplete="off"></label><div class="two"><button id="ykb">Save key</button><button id="ykx">Remove key</button></div></details>
+<p class="mini">YouTube plays inside OBS, through the Background Music source, and gets quieter while you talk like your own files. Copyrighted songs can get your stream muted or taken down; use music you are allowed to play.</p></div></section>
+<section data-s="sound"><h2>Hear yourself</h2><p class="mini">Hear what goes to the stream in headphones. "Hear it" plays a sound to you and the stream; "Only me" lets you hear it without sending it. Use headphones, or the speakers will echo.</p>
+<div class="two"><button id="hearall">Hear everything</button><button id="hearoff">Stop hearing</button></div><div id="snd2"></div><p class="mini">You hear it on the PC's default speakers or headphones. To use other headphones, open OBS, Settings, Audio, Advanced, Monitoring device.</p></section>
 <section data-s="cams"><div id="obs"><p id="obst">Checking OBS</p><button id="obsfix" hidden>Fix</button></div>
 <h2>Cameras</h2><label>Camera 1<select id="cam1"></select></label><label id="cam2l">Camera 2<select id="cam2"></select></label><p class="mini" id="camnote"></p>
 <div class="two"><button id="mic2">Mute mic</button><button id="rec2">Record</button></div>
@@ -57,7 +68,7 @@ header button{display:inline-flex;align-items:center;gap:6px;flex:none;white-spa
 const $=i=>document.getElementById(i);let H={items:[]},M=null,now={},files=[],mt,L={},tab='bible',devs=[];
 const say=(t,bad)=>{$('msg').textContent=t;$('msg').className=bad?'bad':'';clearTimeout(mt);mt=setTimeout(()=>$('msg').textContent='',bad?7000:2200)};
 const send=async(u,b,quiet)=>{const r=await post(u,b).catch(()=>({error:'The stream app is not running'}));if(r.error)say(r.error,true);else if(!quiet&&r.ok)say(r.ok==='Done'?'On air':r.ok);return r};
-const open=t=>{tab=t;try{localStorage.dockTab=t}catch{}document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));document.querySelectorAll('[data-s]').forEach(s=>s.classList.toggle('on',s.dataset.s===t));$('ear').hidden=t==='music'||t==='cams';if(t==='cams'&&S)obs()};
+const open=t=>{tab=t;try{localStorage.dockTab=t}catch{}document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));document.querySelectorAll('[data-s]').forEach(s=>s.classList.toggle('on',s.dataset.s===t));$('ear').hidden=['music','cams','sound'].includes(t);if((t==='cams'||t==='sound')&&S)obs()};
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>open(b.dataset.t));
 const hit=(f,run,air)=>{const b=el('button','hit'+(f.score>=85?' hi':'')+(air?' air':'')+(f.score==null?' nopc':'')),d=el('div');if(f.score!=null)b.append(el('i','pc',f.score+'%'));d.append(el('b','',f.ref),el('span','',f.text));b.append(d);b.onclick=run;b.title='Show on screen';return b};
 const airVerse=()=>S?.live.on.verse?.ref,airSong=()=>S?.live.on.lyrics?S.studio.song:null;
@@ -85,9 +96,17 @@ $('lg').onclick=async()=>{$('lg').disabled=true;$('lr').replaceChildren(el('p','
   $('lr').replaceChildren(...r.songs.map(x=>{const b=hit({ref:x.title,text:`${x.artist}${x.album?', '+x.album:''}. ${x.slides} slides`},()=>send('/api/song/add',{title:x.title,text:x.text}));b.title='Add to your songs';return b}));if(!r.songs.length)$('lr').append(el('p','mini',r.error||'No lyrics found. Try only the title.'))};
 for(const i of['lt','la'])$(i).onkeydown=e=>{if(e.key==='Enter')$('lg').click()};
 const mm=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`,mus=(o,q=true)=>send('/api/music',o,q);let fd='';
-function music(){if(!M)return;$('mp').textContent=M.on?'Pause':'Play';$('title').textContent=M.on&&now.title?`${now.title}  ${mm(now.at||0)} / ${mm(now.length||0)}`:M.on?'Starting. OBS must be open.':'Nothing playing';if(document.activeElement!==$('mv'))$('mv').value=M.volume;$('mvt').textContent=$('mv').value+'%';$('ms').checked=M.shuffle;$('md').checked=M.duck;
+function music(){if(!M)return;const y=M.source==='youtube';$('srcf').setAttribute('aria-pressed',!y);$('srcy').setAttribute('aria-pressed',y);$('ffiles').hidden=y;$('fyt').hidden=!y;ytList();$('mp').textContent=M.on?'Pause':'Play';$('title').textContent=M.on&&now.title?`${now.title}  ${mm(now.at||0)} / ${mm(now.length||0)}`:M.on?'Starting. OBS must be open.':'Nothing playing';if(document.activeElement!==$('mv'))$('mv').value=M.volume;$('mvt').textContent=$('mv').value+'%';$('ms').checked=M.shuffle;$('md').checked=M.duck;
   const k=JSON.stringify([files,M.file]);if(k===fd)return;fd=k;$('files').replaceChildren(...files.map(f=>{const r=el('div','file'),b=el('button','',f.replace(/\.[^.]+$/,'')),x=el('button','','Remove');b.setAttribute('aria-pressed',f===M.file);b.onclick=()=>mus({cmd:'play',file:f});let sure;x.onclick=()=>{if(!sure){sure=setTimeout(()=>{sure=0;x.textContent='Remove'},4000);x.textContent='Delete file?';return}mus({cmd:'delete',file:f})};r.append(b,x);return r}));if(!files.length)$('files').append(el('p','mini','No music yet. Add files you are allowed to play.'))}
 $('mp').onclick=()=>mus({cmd:M.on?'pause':'play'});$('mn2').onclick=()=>mus({cmd:'next'});$('mb').onclick=()=>mus({cmd:'prev'});$('mv').oninput=e=>{$('mvt').textContent=e.target.value+'%';clearTimeout(qt);qt=setTimeout(()=>mus({volume:+e.target.value}),120)};$('ms').onchange=e=>mus({shuffle:e.target.checked});$('md').onchange=e=>mus({duck:e.target.checked});
+// ---- YouTube ----
+const ytRow=(v,run,x)=>{const r=el('div','yt'),i=new Image();i.src=v.thumb||`https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;i.alt='';i.loading='lazy';const b=el('button','t');b.append(el('span','',v.title||v.id));if(v.channel)b.append(el('small','',v.channel));b.onclick=run;r.append(i,b);if(x)r.append(x);return r};
+let yd='';function ytList(){const k=JSON.stringify([M.yt,M.ytcur,M.on]);if(k===yd)return;yd=k;$('yl').replaceChildren(...(M.yt||[]).map(v=>{const x=el('button','x','Remove');x.onclick=()=>mus({cmd:'ytremove',id:v.id});const r=ytRow(v,()=>mus({cmd:'yt',video:v}),x);r.querySelector('.t').setAttribute('aria-pressed',M.on&&v.id===M.ytcur);return r}));if(!(M.yt||[]).length)$('yl').append(el('p','mini','Nothing yet. Search above and press a song to play it.'))}
+$('srcf').onclick=()=>mus({cmd:'source',to:'files'});$('srcy').onclick=()=>mus({cmd:'source',to:'youtube'});
+$('yg').onclick=async()=>{const q=$('yq').value.trim();if(!q)return;$('yg').disabled=true;$('yr').replaceChildren(el('p','mini','Searching'));const r=await fetch('/api/yt?q='+encodeURIComponent(q)).then(r=>r.json()).catch(()=>({videos:[],error:'The stream app is not running'}));$('yg').disabled=false;
+  $('yr').replaceChildren(...r.videos.map(v=>{const a=el('button','x','Add');a.title='Add to the list';a.onclick=()=>mus({cmd:'ytadd',video:v},false);return ytRow(v,()=>mus({cmd:'yt',video:v},false),a)}));if(!r.videos.length){$('yr').append(el('p','mini',r.error||'Nothing found.'));if(r.error&&/API key/.test(r.error))$('ykd').open=true}};
+$('yq').onkeydown=e=>{if(e.key==='Enter')$('yg').click()};
+$('ykb').onclick=()=>send('/api/youtube_key',{key:$('yk').value}).then(()=>$('yk').value='');$('ykx').onclick=()=>send('/api/youtube_key',{key:''});
 $('mf').onchange=async e=>{for(const f of e.target.files){say('Adding '+f.name);const r=await fetch('/api/music/add?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-Naija':'1'},body:f}).then(r=>r.json()).catch(()=>({error:'Could not add '+f.name}));say(r.ok||r.error,!!r.error)}e.target.value=''};
 $('clear').onclick=()=>send('/api/studio',{cmd:'clear'},true);
 $('para').onchange=e=>listen({paraphrase:e.target.checked});$('vstyle').onchange=e=>send('/api/settings',{studio:{verse:{...S.studio.verse,style:e.target.value}}},true);
@@ -103,7 +122,17 @@ async function obs(){clearTimeout(ot);if(Q.get('tab'))return;O=await fetch('/api
     const sig=O.scenes.join();if($('scn').dataset.s!==sig){$('scn').dataset.s=sig;$('scn').replaceChildren(...O.scenes.map(n=>{const b=el('button','',n);b.dataset.n=n;b.onclick=async()=>{await send('/api/do/scene',{name:n},true);obs()};return b}))}
     $('scn').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===O.scene))}
   else{$('scn').replaceChildren();$('scn').dataset.s='';for(const i of['cam1','cam2'])$(i).replaceChildren(new Option('Open OBS first',''))}
-  ot=setTimeout(obs,tab==='cams'&&!document.hidden?2500:12000)}
+  snd();ot=setTimeout(obs,(tab==='cams'||tab==='sound')&&!document.hidden?2500:12000)}
+// ---- hear yourself ----
+const SNM={mic:'Microphone',mixer:'Mixer or sound card',desktop:'PC sound',music:'Background music'},SIN={mic:'Mic',mixer:'Mixer',desktop:'Desktop Audio',music:'Background Music'};let sk2='';
+function snd(){const s=O.sound||{},k=JSON.stringify(s);if(k===sk2||$('snd2').contains(document.activeElement))return;sk2=k;const on=(i,d)=>send('/api/do/sound',{input:i,...d},true).then(obs);
+  $('snd2').replaceChildren(...Object.entries(s).map(([i,x])=>{const r=el('div','snd'),top=el('div','top'),m=el('button',x.muted?'off':'',x.muted?'Off':'On');m.title=x.muted?'Switch on':'Switch off';m.onclick=()=>on(i,{muted:!x.muted});top.append(el('b','',SNM[i]||i),m);
+    const lv=el('div','lv'),b=el('i');b.dataset.n=SIN[i];lv.append(b);const v=el('input');v.type='range';v.min=0;v.max=100;v.value=x.volume;const vl=el('label','',`Volume ${x.volume}%`);vl.append(v);v.oninput=()=>vl.firstChild.textContent=`Volume ${v.value}%`;v.onchange=()=>{v.blur();on(i,{volume:+v.value})};
+    const mo=el('select');mo.append(new Option('Do not hear it','off'),new Option('Hear it (and the stream)','hear'),new Option('Only me, not the stream','only'));mo.value=x.monitor||'off';mo.onchange=()=>{mo.blur();on(i,{monitor:mo.value})};const ml=el('label','','Hear it');ml.append(mo);
+    const two=el('div','two');two.append(ml);if(i==='mic'||i==='mixer'){const t=el('select');t.append(new Option('Voice: clean up noise','voice'),new Option('Mixer: protect from peaks','mixer'),new Option('Untouched','raw'));t.value=x.kind;t.onchange=()=>{t.blur();on(i,{kind:t.value})};const tl=el('label','','Clean up');tl.append(t);two.append(tl)}
+    r.append(top,lv,vl,two);return r}));if(!Object.keys(s).length)$('snd2').append(el('p','mini',O.open?'This scene collection has no sound inputs.':'Open OBS to choose your sound.'))}
+setInterval(async()=>{if(document.hidden||tab!=='sound'||!O.open)return;const v=await fetch('/api/levels').then(r=>r.json()).catch(()=>({}));document.querySelectorAll('#snd2 .lv i').forEach(b=>b.style.width=Math.min(100,Math.max(0,(20*Math.log10(Math.max(v[b.dataset.n]||0,1e-5))+60)/.6))+'%')},200);
+$('hearall').onclick=()=>send('/api/do/hearall',{on:true}).then(obs);$('hearoff').onclick=()=>send('/api/do/hearall',{on:false}).then(obs);
 $('cam1').onchange=e=>send('/api/do/camera',{type:'usb',id:e.target.value}).then(obs);$('cam2').onchange=e=>send('/api/do/camera',{type:'usb',id:e.target.value,second:true}).then(obs);
 $('mic2').onclick=()=>send('/api/do/mic').then(obs);$('rec2').onclick=()=>send('/api/do/record').then(obs);$('obsfix').onclick=()=>send('/api/obs/fix').then(obs);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)obs()});

@@ -16,3 +16,7 @@ body.church{--ui:Urbanist}body.church .disp{font-weight:800;line-height:.98;lett
 .glorybg::before{content:"";position:absolute;inset:-20%;background:conic-gradient(from 0deg at 50% 44%,#FFF3CF00 0deg,#FFF3CF40 8deg,#FFF3CF00 20deg,#FFF3CF00 34deg,#FFF3CF33 41deg,#FFF3CF00 52deg,#FFF3CF2a 70deg,#FFF3CF00 86deg,#FFF3CF00 101deg,#FFF3CF40 110deg,#FFF3CF00 124deg,#FFF3CF33 150deg,#FFF3CF00 166deg,#FFF3CF00 190deg,#FFF3CF3a 198deg,#FFF3CF00 213deg,#FFF3CF2e 236deg,#FFF3CF00 250deg,#FFF3CF00 268deg,#FFF3CF40 279deg,#FFF3CF00 292deg,#FFF3CF33 318deg,#FFF3CF00 332deg,#FFF3CF00 360deg);filter:blur(14px);-webkit-mask:radial-gradient(circle at 50% 44%,#000 6%,#0000 66%)}
 .glorybg::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 18% 72%,#FFE7A6 0 2px,#0000 3px),radial-gradient(circle at 80% 28%,#FFF 0 2px,#0000 3px),radial-gradient(circle at 70% 78%,#FFE7A6 0 1.5px,#0000 3px),radial-gradient(circle at 30% 22%,#FFF 0 1.5px,#0000 3px),radial-gradient(ellipse 120% 70% at 50% 120%,#5A070799,#0000 60%)}
 .picbg{position:absolute;inset:0;background:center/cover no-repeat}
+
+/* your fonts (Graphics Studio, Text and fonts) */
+body.tf .vs p,body.tf .vbar p,body.tf .lyr,body.tf .nt .p,body.tf .qt p,body.tf .lt .r,body.tf .gv,body.tf .an p,body.tf .verse,body.tf .line,body.tf .ticker,body.tf .note{font-family:var(--tf)!important}
+body.hf .lt .n,body.hf .vs b,body.hf .vbar b,body.hf .nt .h,body.hf .qt b,body.hf .gv .gt,body.hf .an h3,body.hf .disp,body.hf .card .w,body.hf .ref{font-family:var(--hf)!important}

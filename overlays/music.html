@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Background music</title><style>html,body{background:transparent;margin:0}</style>
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Background music</title><style>html,body{background:transparent;margin:0;overflow:hidden}#ytw{position:absolute;left:0;top:0;width:200px;height:113px;opacity:0;pointer-events:none}</style><div id="ytw"><div id="yt"></div></div>
 <script src="/common.js" data-also="music"></script><script>
 // Plays inside OBS only. The Music tab in the dock is the remote control.
 const a=new Audio();a.preload='auto';let M=null,files=[],cur='',bag=[],fade=0,bad=0;
@@ -11,7 +11,20 @@ function fail(){if(++bad<files.length+1)setTimeout(()=>start(next()),600)}      
 function next(by=1){if(!files.length)return'';if(M.shuffle&&by>0){bag=bag.filter(f=>files.includes(f)&&f!==cur);if(!bag.length)bag=files.filter(f=>f!==cur).sort(()=>Math.random()-.5);return bag.pop()||files[0]}
   const i=files.indexOf(cur);return files[(i+by+files.length)%files.length]}
 a.onended=()=>M?.on&&start(next());a.onerror=()=>a.src&&M?.on&&fail();setInterval(()=>M?.on&&!a.paused&&tell(),5000);
+// YouTube: played by YouTube's own player inside OBS; nothing is downloaded.
+let yt=null,ytOk=false,ytCur='',ytT=0;const ytVol=()=>Math.round(100*(M?M.volume/100:0)**2);
+function ytLoad(){if(window.YT||document.getElementById('yts'))return;const x=document.createElement('script');x.id='yts';x.src='https://www.youtube.com/iframe_api';document.head.append(x)}
+window.onYouTubeIframeAPIReady=()=>{yt=new YT.Player('yt',{width:200,height:113,playerVars:{autoplay:1,controls:0,playsinline:1,disablekb:1},events:{onReady:()=>{ytOk=true;ytApply()},
+  onStateChange:e=>{if(e.data===YT.PlayerState.ENDED&&M?.on)ytStep(1);if(e.data===YT.PlayerState.PLAYING)ytTell()},onError:()=>{if(M?.on)setTimeout(()=>ytStep(1),900)}}})};
+function ytTell(){if(!yt?.getVideoData)return;post('/api/music/now',{title:yt.getVideoData().title||'',at:Math.round(yt.getCurrentTime()||0),length:Math.round(yt.getDuration()||0)}).catch(()=>{})}
+function ytStep(by){const l=M.yt||[];if(!l.length)return;let i=l.findIndex(x=>x.id===ytCur);i=M.shuffle&&by>0&&l.length>1?(i+1+Math.floor(Math.random()*(l.length-1)))%l.length:(i+by+l.length)%l.length;ytPlay(l[i].id);post('/api/music',{cmd:'ytat',id:l[i].id}).catch(()=>{})}
+function ytPlay(id){if(!ytOk)return;ytCur=id;yt.loadVideoById(id);yt.setVolume(ytVol())}
+function ytApply(cmd){if(!M||M.source!=='youtube'){if(ytOk)yt.pauseVideo();return}ytLoad();if(!ytOk)return;
+  if(!M.on||!(M.yt||[]).length){yt.pauseVideo();return}if(cmd==='next')return ytStep(1);if(cmd==='prev')return yt.getCurrentTime()>4?yt.seekTo(0):ytStep(-1);
+  if(M.ytcur&&M.ytcur!==ytCur)return ytPlay(M.ytcur);if(!ytCur)return ytPlay((M.yt[0]||{}).id);if(yt.getPlayerState()!==YT.PlayerState.PLAYING)yt.playVideo();yt.setVolume(ytVol())}
+setInterval(()=>{if(M?.on&&M.source==='youtube'&&ytOk&&yt.getPlayerState()===YT.PlayerState.PLAYING)ytTell()},5000);
 onEvent(d=>{if(d.type!=='music')return;const was=M;M=d.music;files=d.files;
+  if(M.source==='youtube'){if(!a.paused)to(0,500,()=>a.pause());return ytApply(d.cmd)}else ytApply();
   if(!M.on||!files.length){if(!a.paused)to(0,700,()=>a.pause());return}
   if(d.cmd==='next')return start(next());if(d.cmd==='prev')return start(a.currentTime>4?cur:next(-1));
   if(d.cmd==='play'&&M.file&&files.includes(M.file)&&M.file!==cur)return start(M.file);

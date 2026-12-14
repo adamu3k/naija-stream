@@ -53,10 +53,12 @@ Open it from the top of the control panel. On Windows it is also inside OBS: Doc
 - **Listen** finds verses that are spoken, with how sure it is in percent. Press one to show it. Move the slider to hide weaker matches.
 - **Listening settings**: which sound to listen to, and whether very sure matches go on screen by themselves.
 - **Paraphrase**: verses said in other words are found too. What is heard is also compared with T4T (a meaning-based Bible) and BBE (Bible in Basic English), and the verse is shown in your chosen Bible. Turn it off in Listening settings.
-- **How a verse appears**: a box above the lower part of the screen, or a pop-up bar at the bottom. Choose it in Listening settings or in Graphics Studio, Bible.
+- **How a verse appears**: a box above the lower part of the screen, or a **band across the bottom**. The band uses your background picture (or the colour of your look), with your church logo and name on the right and the second logo in the corner; each can be switched off in Graphics Studio, Bible.
 - **Find a song**: type a title or any line. Matching slides are listed as you type; up and down choose, Enter shows that slide. Nothing saved? The last choice searches online.
 - **Songs**: search lyrics online by title and artist, then press a slide to show it. Songs you have saved are recognised when they are sung. Songs you have not saved must be searched by name.
 - **Music**: add your own files as background music. It gets quieter while you talk.
+- **Sound**: hear yourself. For each sound (microphone, mixer, PC sound, background music) choose "Hear it" (you and the stream) or "Only me" (not sent to the stream), see its level, change the volume and switch noise clean-up. "Hear everything" lets you hear the whole stream in headphones.
+- **Music from YouTube**: in Music, choose YouTube, then search by name or paste a link. It plays inside OBS through YouTube's own player (nothing is downloaded) and gets quieter while you talk. Searching by name needs a free YouTube Data API key, added once in YouTube settings; links work without it. Copyrighted songs can get a stream muted or taken down.
 - **Cameras**: choose camera 1 and camera 2, mute the mic, record, and switch scenes, without leaving the dock.
 
 The dock fits any width. Made narrow, the tabs turn into icons and the buttons stack, so it can sit beside the OBS preview. The dot in the tab bar is green when OBS is ready, red when live, and yellow while OBS starts.
@@ -88,10 +90,14 @@ In **Church details**:
 
 **Title card**: a full-screen word like WELCOME or OFFERING over gold light, with your logos and a white band underneath.
 
+**Giving**: one wide panel with your heading, every way to give in large writing, and a QR code. The QR code can hold your giving link, the giving details as text (a phone shows them when scanned), or your own QR picture, such as a mobile money merchant QR, with words under it like "Scan to give".
+
+**Text and fonts**: make the writing on screen bigger or smaller, for everything or per graphic (Bible verses, lyrics, lower thirds, giving, the rest). Choose a font for verses and lyrics and one for names and titles: built in, installed on this PC, or a font file you add (TTF, OTF, WOFF). **A−** and **A+** at the top of every control page make the writing on those pages bigger.
+
 **Lower thirds**: the Gold speaker style has a label above the name (SPEAKER, THEME, HOST) and a photo of the person, with its background removed.
 
 ### Adding your own graphics
-Open **My pictures** and press Add pictures. PNG, JPG or WebP files work, for example lower thirds or slides made in Photoshop or Canva.
+Open **My pictures** and drop pictures on it, or click to choose. Find a picture by name, order the library (newest, name, wide or tall first), show only wide, tall or clear-background pictures, rename them, and tick several for a **slideshow** that changes every few seconds until you stop it or hide the pictures. PNG, JPG or WebP files work, for example lower thirds or slides made in Photoshop or Canva.
 - A wide picture shows on the main stream and a tall one on the vertical stream. Use the screen sizes 1920 x 1080 and 1080 x 1920.
 - A PNG with clear parts shows the camera through the clear parts. "Fill the screen" stretches a picture to the whole screen.
 - **Remove background** cuts a person or logo out of a photo and saves it as a new picture. The first time, it downloads the remover (44 MB). It works offline after that and takes about a second.

@@ -3,7 +3,8 @@ import math, os, re, socket, threading, time, urllib.parse
 import plat
 from obsws import OBS, OBSError
 MUSIC = os.path.join(plat.ROOT, "Music"); SOUND = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm")
-INPUTS = {"mic": "Mic", "mixer": "Mixer", "desktop": "Desktop Audio"}
+INPUTS = {"mic": "Mic", "mixer": "Mixer", "desktop": "Desktop Audio", "music": "Background Music"}
+MONITOR = dict(off="OBS_MONITORING_TYPE_NONE", hear="OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT", only="OBS_MONITORING_TYPE_MONITOR_ONLY")      # hear: you and the stream; only: you, not the stream
 KIND = dict(voice=("Noise removal", "Compressor", "Limiter"), mixer=("Limiter",), raw=())      # filters that are on for each type of sound
 PORT = {1: 9710, 2: 9711}
 PHONE = "phone"      # this computer waits for the camera app to connect
@@ -15,12 +16,14 @@ def sound(o, conf):
     have = names(o); out = {}
     for k, n in INPUTS.items():
         if n not in have: continue
-        try: items = o.call("GetInputPropertiesListPropertyItems", inputName=n, propertyName="device_id")["propertyItems"]
+        try: items = o.call("GetInputPropertiesListPropertyItems", inputName=n, propertyName="device_id")["propertyItems"] if k != "music" else []
         except OBSError: items = []
+        try: mon = {v: k2 for k2, v in MONITOR.items()}.get(o.call("GetInputAudioMonitorType", inputName=n)["monitorType"], "off")
+        except OBSError: mon = "off"
         v = o.call("GetInputVolume", inputName=n)
         out[k] = dict(id=o.call("GetInputSettings", inputName=n)["inputSettings"].get("device_id", "default"), muted=o.call("GetInputMute", inputName=n)["inputMuted"],
             volume=round(100 * v["inputVolumeMul"] ** (1 / 3)) if v["inputVolumeMul"] else 0, offset=o.call("GetInputAudioSyncOffset", inputName=n)["inputAudioSyncOffset"],
-            kind=conf["devices"].get(k, {}).get("kind", "voice" if k == "mic" else "mixer"), devices=[dict(id=i["itemValue"], name=i["itemName"]) for i in items])
+            kind=conf["devices"].get(k, {}).get("kind", "voice" if k == "mic" else "mixer"), monitor=mon, devices=[dict(id=i["itemValue"], name=i["itemName"]) for i in items])
     return out
 
 def set_sound(o, k, d):
@@ -28,8 +31,9 @@ def set_sound(o, k, d):
     if "id" in d: o.call("SetInputSettings", inputName=n, inputSettings=dict(device_id=d["id"]))
     if "muted" in d: o.call("SetInputMute", inputName=n, inputMuted=bool(d["muted"]))
     if "volume" in d: o.call("SetInputVolume", inputName=n, inputVolumeMul=(max(0, min(100, int(d["volume"]))) / 100) ** 3)
+    if d.get("monitor") in MONITOR: o.call("SetInputAudioMonitorType", inputName=n, monitorType=MONITOR[d["monitor"]])
     if "offset" in d: o.call("SetInputAudioSyncOffset", inputName=n, inputAudioSyncOffset=max(-950, min(5000, int(d["offset"]))))
-    if d.get("kind") in KIND and k != "desktop":
+    if d.get("kind") in KIND and k not in ("desktop", "music"):
         for f in o.call("GetSourceFilterList", sourceName=n)["filters"]:
             if f["filterName"] in KIND["voice"]: o.call("SetSourceFilterEnabled", sourceName=n, filterName=f["filterName"], filterEnabled=f["filterName"] in KIND[d["kind"]])
 

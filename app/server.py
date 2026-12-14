@@ -2,7 +2,8 @@
 """Naija Stream control server. Serves overlays and drives OBS. Listens on this computer only."""
 import base64, glob, hashlib, json, os, queue, shutil, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+import urllib.request, urllib.error
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import av, design, ears, heard, health, lyrics, plat, re, scripture, speech, update
 from obsws import OBS, OBSError
@@ -22,7 +23,8 @@ DEFAULT = dict(
   platforms=["https://studio.youtube.com", "https://dashboard.twitch.tv/stream-manager", "https://kick.com/dashboard/stream",
              "https://www.facebook.com/live/producer", "https://www.tiktok.com/live/producer"])
 DEFAULT["listen"] = dict(min=45, auto=0, songs=True, version="kjv", device="", paraphrase=True)      # accuracy in percent; auto 0 = never by itself
-DEFAULT["music"] = dict(on=False, volume=40, shuffle=True, duck=True, file="")
+DEFAULT["music"] = dict(on=False, volume=40, shuffle=True, duck=True, file="", source="files", yt=[], ytcur="")      # source: your files or YouTube
+DEFAULT["youtube_key"] = ""      # free YouTube Data API key, only for searching
 DEFAULT["devices"] = {}                  # cameras and sound you picked; used in every scene collection
 DEFAULT["studio"] = dict(
   bug=True,
@@ -32,19 +34,21 @@ DEFAULT["studio"] = dict(
   people=[dict(name="Pastor's name", role="Lead Pastor"), dict(name="Worship leader", role="Worship Team"), dict(name="Guest speaker", role="Special Guest")],
   lower=dict(i=0, style="capsule", secs=12),
   ticker=dict(label="News", text="Welcome. Thank you for joining us live.\nShare this stream with a friend.", style="dark", speed=120),
-  verse=dict(q="John 3:16", v="kjv", ref="John 3:16", text="For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.", version="KJV"),
+  verse=dict(q="John 3:16", v="kjv", ref="John 3:16", text="For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.", version="KJV",
+    style="box", bar_bg="picture", bar_logo=True, bar_name=True, bar_logo2=True),      # bar: the verse pops up as a band across the bottom
   songs=[dict(title="Amazing Grace", text="Amazing grace! how sweet the sound\nThat saved a wretch like me!\n\nI once was lost, but now am found,\nWas blind, but now I see.\n\n'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\n\nHow precious did that grace appear\nThe hour I first believed!")],
   song=dict(i=0, slide=0, style="clean"),
   notes=dict(title="Main point", lines="First point\nSecond point\nThird point"),
   quote=dict(text="Write a quote from the message here.", by="Pastor's name"),
-  giving=dict(title="Give", line="Thank you for giving", link="", items=[dict(k="Mobile money", v=""), dict(k="Bank transfer", v=""), dict(k="USSD code", v=""), dict(k="Merchant ID", v=""), dict(k="Website", v="")]),
+  giving=dict(title="Give", line="Thank you for giving", link="", qr="link", qrcap="Scan to give", items=[dict(k="Mobile money", v=""), dict(k="Bank transfer", v=""), dict(k="USSD code", v=""), dict(k="Merchant ID", v=""), dict(k="Website", v="")]),
   announce=dict(title="Midweek service", when="Wednesday, 6:30 PM", text="Join us in person or online."),
   cues=[],
   look="standard",      # "glory": warm gold light, white and deep red, like a church event flyer
   brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass", pos2="tl", x2=12, y2=6, size2=100),
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
-  pics=dict(fit="overlay"))
-SECRET = ("alerts_url", "chat_url", "devices")   # never sent to overlays
+  pics=dict(fit="overlay", secs=8, sort="new"),
+  text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, font="", head=""))      # text size in percent, and fonts
+SECRET = ("alerts_url", "chat_url", "devices", "youtube_key")   # never sent to overlays
 lock = threading.RLock(); clients = []      # (queue, topics)
 replay_lock = threading.Lock()
 
@@ -53,17 +57,73 @@ def load():
     try: s.update(json.load(open(CONF, encoding="utf-8")))
     except FileNotFoundError: pass
     for k, v in DEFAULT["studio"].items(): s["studio"].setdefault(k, v)
-    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker"):      # new settings inside older saved ones
+    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker", "verse", "giving", "text"):      # new settings inside older saved ones
         if isinstance(s["studio"].get(part), dict):
             for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
     for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
+    for k, v in DEFAULT["music"].items(): s["music"].setdefault(k, v)
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
 live = dict(on={}, last="verse"); MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce", "card"); hide_timer = None
 KEEP = ("brand",)      # stays on when you clear the screen
 LIB = os.path.join(MEDIA, "lib"); PICS = (".png", ".jpg", ".jpeg", ".webp")
-KINDS = ("logo", "logo2", "bg", "flyer", "speaker")
+KINDS = ("logo", "logo2", "bg", "flyer", "speaker", "qr")
+FONTS = os.path.join(ROOT, "fonts"); FONT_EXT = (".ttf", ".otf", ".woff", ".woff2")
+def my_fonts():
+    try: return sorted(f for f in os.listdir(FONTS) if f.lower().endswith(FONT_EXT))
+    except OSError: return []
+STYLE = re.compile(r"(?:(?:[\s-]+|(?<=[a-z]))(?:Extra|Ultra|Semi|Demi)?(?:Bold|Italic|Light|Black|Medium|Thin|Regular|Oblique|Condensed|Narrow|Heavy|Book|Hairline|Cond|Expanded|SemiCondensed|BdIt|Bd|It))+\s*$")
+def pc_fonts():
+    """Fonts installed on this computer, by family name. Overlays in OBS can use them by name."""
+    out = set()
+    if os.name == "nt":
+        import winreg
+        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as k:
+                    for i in range(winreg.QueryInfoKey(k)[1]):
+                        n = winreg.EnumValue(k, i)[0]
+                        n = re.sub(r"\s*\((TrueType|OpenType|All res)\)\s*$", "", n, flags=re.I)
+                        for part in n.split(" & "):
+                            part = STYLE.sub("", part.strip())
+                            if part and not part[0].isdigit(): out.add(part)
+            except OSError: pass
+    else:
+        try: out.update(x.split(",")[0].strip() for x in subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True).stdout.splitlines() if x.strip())
+        except OSError: pass
+    return sorted(out, key=str.lower)
+def yt_id(u):
+    m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|live/|shorts/|embed/)|youtu\.be/|music\.youtube\.com/watch\?v=)([\w-]{11})", u or "")
+    return m[1] if m else (u if re.fullmatch(r"[\w-]{11}", u or "") else None)
+def yt_search(q):
+    """Search YouTube with your own free API key. Only the words you type are sent."""
+    key = conf.get("youtube_key", "")
+    vid = yt_id(q.strip())
+    if vid:      # a link: no key needed
+        try: t = json.load(urllib.request.urlopen(urllib.request.Request("https://www.youtube.com/oembed?format=json&url=" + quote("https://www.youtube.com/watch?v=" + vid), headers={"User-Agent": "naija-stream"}), timeout=10))
+        except (OSError, ValueError): t = {}
+        return dict(videos=[dict(id=vid, title=t.get("title", "YouTube video"), channel=t.get("author_name", ""), thumb=f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg")])
+    if not key: return dict(videos=[], error="To search, add your free YouTube API key once (Music, YouTube settings). You can also paste a YouTube link.")
+    u = "https://www.googleapis.com/youtube/v3/search?" + urlencode(dict(part="snippet", type="video", videoEmbeddable="true", maxResults=15, q=q[:200], key=key))
+    try: r = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "naija-stream"}), timeout=12))
+    except urllib.error.HTTPError as e: return dict(videos=[], error="YouTube refused the search: " + ("check the API key" if e.code in (400, 403) else str(e.code)))
+    except (OSError, ValueError) as e: return dict(videos=[], error="Could not reach YouTube: " + str(e)[:100])
+    import html
+    return dict(videos=[dict(id=i["id"]["videoId"], title=html.unescape(i["snippet"]["title"]), channel=html.unescape(i["snippet"]["channelTitle"]), thumb=i["snippet"]["thumbnails"].get("medium", i["snippet"]["thumbnails"].get("default", {})).get("url", "")) for i in r.get("items", []) if i.get("id", {}).get("videoId")])
+SLIDE = dict(files=[], secs=8, i=0, timer=None)
+def slideshow(files=None, secs=8):
+    """Show your pictures one after another. Stops when you hide the pictures or clear the screen."""
+    if SLIDE["timer"]: SLIDE["timer"].cancel(); SLIDE["timer"] = None
+    if files is None: SLIDE["files"] = []; return
+    SLIDE.update(files=[f for f in files if os.path.isfile(os.path.join(LIB, os.path.basename(f)))], secs=max(2, min(600, int(secs))), i=0)
+    if not SLIDE["files"]: raise ValueError("Choose pictures for the slideshow first")
+    def step():
+        if not SLIDE["files"]: return
+        f = SLIDE["files"][SLIDE["i"] % len(SLIDE["files"])]; SLIDE["i"] += 1
+        with lock: live["on"]["picture"] = dict(h=dict(file=f, fit=conf["studio"]["pics"]["fit"]))
+        tell(); SLIDE["timer"] = threading.Timer(SLIDE["secs"], step); SLIDE["timer"].daemon = True; SLIDE["timer"].start()
+    step()
 def pictures():
     try: return sorted((f for f in os.listdir(LIB) if f.lower().endswith(PICS)), key=lambda f: -os.path.getmtime(os.path.join(LIB, f)))
     except OSError: return []
@@ -94,7 +154,7 @@ def studio(d):
             if e not in MAIN + ("ticker", "brand", "picture"): raise ValueError("Unknown graphic")
             data = song_slide() if e == "lyrics" else d.get("data")
             if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
-            if e == "picture": data = {**live["on"].get("picture", {}), **{k: v for k, v in data.items() if k in ("h", "v")}}      # a wide and a tall picture can be up together
+            if e == "picture": slideshow(None); data = {**live["on"].get("picture", {}), **{k: v for k, v in data.items() if k in ("h", "v")}}      # a wide and a tall picture can be up together
             if e in MAIN:
                 for k in MAIN: live["on"].pop(k, None)
             live["on"][e] = data
@@ -103,11 +163,13 @@ def studio(d):
             if e == "lower" and secs > 0:
                 hide_timer = threading.Timer(min(secs, 600), lambda: studio(dict(cmd="hide", el="lower"))); hide_timer.daemon = True; hide_timer.start()
         elif cmd == "hide":
+            if e == "picture": slideshow(None)
             if e == "picture" and d.get("side") in ("h", "v") and "picture" in live["on"]:
                 live["on"]["picture"].pop(d["side"], None)
                 if not live["on"]["picture"]: live["on"].pop("picture")
             else: live["on"].pop(e, None)
         elif cmd == "clear":
+            slideshow(None)
             for k in [k for k in live["on"] if k not in KEEP]: live["on"].pop(k)
         elif cmd == "last" and e in ("lyrics", "verse", "notes"): live["last"] = e
         elif cmd == "slide":
@@ -154,7 +216,7 @@ def public(full=False):
     s = {k: v for k, v in conf.items() if k not in SECRET}
     if not full:      # overlays need the words of the current song only
         st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
-    s.update(games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
+    s.update(fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
     return s
 def push(ev, topic=None):
     with lock:
@@ -192,10 +254,23 @@ def music(d):
             if k in d: m[k] = bool(d[k])
         if "volume" in d: m["volume"] = max(0, min(100, int(d["volume"])))
         if cmd == "play":
-            if not av.songs(): raise ValueError("Add music files first")
+            if m["source"] == "youtube" and not m["yt"]: raise ValueError("Find a song on YouTube first")
+            if m["source"] != "youtube" and not av.songs(): raise ValueError("Add music files first")
             m["on"] = True
             if d.get("file"): m["file"] = d["file"]
         elif cmd == "pause": m["on"] = False
+        elif cmd == "source": m["source"] = "youtube" if d.get("to") == "youtube" else "files"
+        elif cmd == "yt":      # play this YouTube video now, keep it in the list
+            v = d.get("video") or {}; vid = yt_id(str(v.get("id", "")))
+            if not vid: raise ValueError("That is not a YouTube video")
+            m["yt"] = [x for x in m["yt"] if x["id"] != vid]; m["yt"].insert(0, dict(id=vid, title=str(v.get("title", ""))[:200], thumb=str(v.get("thumb", ""))[:300]))
+            m["yt"] = m["yt"][:100]; m.update(ytcur=vid, source="youtube", on=True)
+        elif cmd == "ytadd":
+            v = d.get("video") or {}; vid = yt_id(str(v.get("id", "")))
+            if not vid: raise ValueError("That is not a YouTube video")
+            if not any(x["id"] == vid for x in m["yt"]): m["yt"].append(dict(id=vid, title=str(v.get("title", ""))[:200], thumb=str(v.get("thumb", ""))[:300]))
+        elif cmd == "ytremove": m["yt"] = [x for x in m["yt"] if x["id"] != d.get("id")]
+        elif cmd == "ytat" and any(x["id"] == d.get("id") for x in m["yt"]): m["ytcur"] = d["id"]
         elif cmd == "delete":
             f = av.music_path(d.get("file", ""))
             if f: os.remove(f)
@@ -448,10 +523,18 @@ def action(a, d):
             with lock: conf["devices"][f"cam{slot}"] = d; save()
             return "Waiting for the phone" if d["type"] == "net" and d.get("link") in ("", None, av.PHONE) else "Camera set"
         if a == "ndi": return av.ndi_names(o, int(d.get("slot", 1)))
+        if a == "hearall":      # hear everything that goes to the stream, or nothing
+            on = bool(d.get("on")); have = av.names(o)
+            for k, n in av.INPUTS.items():
+                if n in have: av.set_sound(o, k, dict(monitor="hear" if on else "off"))
+            with lock:
+                for k in av.INPUTS: conf["devices"].setdefault(k, {})["monitor"] = "hear" if on else "off"
+                save()
+            return "You now hear what goes to the stream. Use headphones, or the speakers will echo." if on else "Listening stopped"
         if a == "sound":
             k = d.pop("input")
             if k not in av.INPUTS: raise ValueError("Unknown sound input")
-            d = {x: d[x] for x in ("id", "muted", "volume", "offset", "kind") if x in d}
+            d = {x: d[x] for x in ("id", "muted", "volume", "offset", "kind", "monitor") if x in d}
             if k == "mixer" and d.get("id") and "muted" not in d: d["muted"] = False      # choosing a mixer switches it on
             av.set_sound(o, k, d)
             with lock: conf["devices"].setdefault(k, {}).update(d); save()
@@ -475,7 +558,7 @@ def clean(new):
     """Accept only known settings with the right type."""
     out = {}
     for k, v in new.items():
-        if k not in DEFAULT or k in ("devices", "music"): continue      # these have their own buttons
+        if k not in DEFAULT or k in ("devices", "music", "youtube_key"): continue      # these have their own buttons
         d = DEFAULT[k]
         if type(d) is int: out[k] = max(0, min(36000, int(v)))
         elif type(v) is not type(d): continue
@@ -505,12 +588,20 @@ class H(BaseHTTPRequestHandler):
         if not self.ok_host(): return self.send(403, {"error": "local only"})
         u = urlparse(self.path); p = u.path
         if p == "/api/events": return self.events()
-        if p == "/api/settings": return self.send(200, conf)
+        if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k != "youtube_key"}, "has_youtube_key": bool(conf.get("youtube_key"))})
         if p == "/api/listen": return self.send(200, hear.state())
         if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
             r = dict(obs_status()); r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
         if p == "/api/update": return self.send(200, update.check())
+        if p == "/api/fonts": return self.send(200, dict(mine=my_fonts(), pc=pc_fonts()))
+        if p.startswith("/myfonts/"):
+            f = os.path.join(FONTS, os.path.basename(unquote(p[9:])))
+            if os.path.isfile(f) and f.lower().endswith(FONT_EXT): return self.send(200, open(f, "rb").read(), {"ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2"}[f.rsplit(".", 1)[-1].lower()], extra=[("Cache-Control", "max-age=3600")])
+            return self.send(404, {"error": "not found"})
+        if p == "/api/yt":
+            q = parse_qs(u.query).get("q", [""])[0]
+            return self.send(200, yt_search(q) if q.strip() else dict(videos=[]))
         if p == "/api/bible":
             q = parse_qs(u.query); text, v = q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0]
             try: return self.send(200, scripture.suggest(text, v) if q.get("type") else dict(verses=scripture.find(text, v)))
@@ -619,6 +710,14 @@ class H(BaseHTTPRequestHandler):
             if n != 320 * 320 * 4: self.close_connection = True; return self.send(400, {"error": "wrong size"})
             try: return self.send(200, cut.mask(self.rfile.read(n)), "application/octet-stream")
             except OSError as e: return self.send(409, {"error": str(e)})
+        if self.path.startswith("/api/fonts/add"):
+            n = int(self.headers.get("Content-Length", 0)); name = os.path.basename(parse_qs(urlparse(self.path).query).get("name", [""])[0])
+            name = re.sub(r"[^\w .()\-]", "", name).strip(" .")[:80]
+            if not name.lower().endswith(FONT_EXT): self.close_connection = True; return self.send(400, {"error": "Use a TTF, OTF, WOFF or WOFF2 font file"})
+            if not 0 < n < 30_000_000: self.close_connection = True; return self.send(413, {"error": "Use a font file under 30 MB"})
+            os.makedirs(FONTS, exist_ok=True)
+            with open(os.path.join(FONTS, name), "wb") as f: f.write(self.rfile.read(n))
+            tell(); return self.send(200, {"ok": name + " added", "name": name})
         if self.path.startswith("/api/bibles/add"):
             n = int(self.headers.get("Content-Length", 0)); q = parse_qs(urlparse(self.path).query)
             if not 0 < n < 60_000_000: self.close_connection = True; return self.send(413, {"error": "Use a Bible file under 60 MB"})
@@ -659,6 +758,23 @@ class H(BaseHTTPRequestHandler):
                 if os.path.isfile(f) and f.lower().endswith(PICS): os.remove(f)
                 push(dict(type="pictures", pictures=pictures()), "pictures"); return self.send(200, {"ok": "Picture removed"})
             if p == "/api/cutout/install": return self.send(200, {"ok": cut.install()})
+            if p == "/api/pictures/rename":
+                a = os.path.join(LIB, os.path.basename(str(d.get("name", ""))))
+                if not os.path.isfile(a): raise ValueError("That picture is gone")
+                ext = os.path.splitext(a)[1]; b = pic_name(str(d.get("to", "")).strip() + ext); os.rename(a, os.path.join(LIB, b))
+                push(dict(type="pictures", pictures=pictures()), "pictures"); return self.send(200, {"ok": "Renamed to " + b, "name": b})
+            if p == "/api/pictures/slideshow":
+                if d.get("cmd") == "stop": slideshow(None); studio(dict(cmd="hide", el="picture")); return self.send(200, {"ok": "Slideshow stopped"})
+                slideshow([str(x) for x in d.get("files", [])][:200], d.get("secs", 8)); return self.send(200, {"ok": f"Slideshow: {len(SLIDE['files'])} pictures, {SLIDE['secs']} seconds each"})
+            if p == "/api/fonts/remove":
+                f = os.path.join(FONTS, os.path.basename(str(d.get("name", ""))))
+                if os.path.isfile(f) and f.lower().endswith(FONT_EXT): os.remove(f)
+                tell(); return self.send(200, {"ok": "Font removed"})
+            if p == "/api/youtube_key":
+                k = str(d.get("key", "")).strip()
+                if k and not re.fullmatch(r"[\w-]{20,60}", k): raise ValueError("That does not look like an API key")
+                with lock: conf["youtube_key"] = k; save()
+                return self.send(200, {"ok": "YouTube key saved" if k else "YouTube key removed"})
             if p == "/api/bibles/remove":
                 scripture.remove(str(d.get("id", "")))
                 if conf["listen"]["version"] not in scripture.NAMES: conf["listen"]["version"] = "kjv"; save()
