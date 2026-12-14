@@ -10,6 +10,8 @@ git clone https://github.com/adamu3k/naija-stream
 cd naija-stream
 ./install.sh
 ```
+**Update on Linux**: press **Update** in Stream control, or run `cd naija-stream && git pull && ./install.sh --no-plugins --yes`. Your settings, pictures and music stay.
+
 It installs OBS and what it needs, builds the OBS plugins (Aitum Multistream, Aitum Vertical, Move Transition, Replay Source, Source Record, Shaderfilter, Composite Blur, Advanced Masks, Browser Transition, PipeWire Audio Capture), adds the scenes, the background service and a menu entry. Close OBS first. Building the plugins takes 5 to 15 minutes the first time; plugins you already have are kept. `./install.sh --help` lists the options. Run it again to update.
 
 On Windows, Browser Transition and PipeWire Audio Capture are not included: the first has no Windows version, and the second is for Linux only.

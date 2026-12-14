@@ -8,7 +8,7 @@ const evs=[]; function onEvent(f){evs.push(f)}
 (function connect(){
   const es=new WebSocket(`ws://${location.host}/api/events${ALSO?'?also='+ALSO:''}`);
   es.onmessage=m=>{const d=JSON.parse(m.data);
-    if(d.type==='state'){S=d.state;subs.forEach(f=>f(S))} else evs.forEach(f=>f(d))};
+    if(d.type==='state'){if(S&&d.state.version&&S.version&&d.state.version!==S.version)return location.reload();S=d.state;subs.forEach(f=>f(S))} else evs.forEach(f=>f(d))};      // the app was updated: load the new page
   es.onclose=()=>setTimeout(connect,2000);
 })();
 // Adire cloth tile: four resist-dye motifs, drawn as one repeating SVG.
@@ -108,3 +108,11 @@ function givingQR(g,size){const how=g.qr||(g.link?'link':'none');
   if(how==='link'&&g.link)return qr(g.link,size);
   if(how==='details'){const t=[g.title,...g.items.filter(i=>i.v).map(i=>`${i.k}: ${i.v}`),g.link||''].filter(Boolean).join('\n');return t?qr(t,size):null}
   return null}
+// Text size and fonts for the graphics on screen. The same controls in Stream control, the dock and Graphics Studio.
+let pcFonts=null;
+async function textControls(box){const t={...S.studio.text},save=()=>post('/api/settings',{studio:{text:t}});if(!pcFonts)pcFonts=await fetch('/api/fonts').then(r=>r.json()).then(r=>r.pc).catch(()=>[]);
+  const L=(txt,x)=>{const l=el('label','',txt);l.append(x);return l},sl=(k,n)=>{const r=el('input');r.type='range';r.min=60;r.max=180;r.step=5;r.value=t[k]||100;const l=L(`${n}: ${r.value}%`,r);r.oninput=()=>l.firstChild.textContent=`${n}: ${r.value}%`;r.onchange=()=>{t[k]=+r.value;save()};return l};
+  const fp=(k,n)=>{const s=el('select'),g=(lab,l)=>{const o=el('optgroup');o.label=lab;o.append(...l.map(x=>new Option(x,x)));return o};s.append(new Option('Normal font of the look',''),g('Built in',['Urbanist','Saira','Newsreader','Archivo','NotoSans']),...((S.fonts||[]).length?[g('Added by you',S.fonts.map(fontName))]:[]),g('On this PC',pcFonts));s.value=t[k]||'';s.onchange=()=>{t[k]=s.value;save()};const l=L(n,s);l.style.gridColumn='span 2';return l};
+  const f=el('div','f');f.append(sl('scale','All writing'),sl('verse','Bible verses'),sl('lyrics','Lyrics'),sl('lower','Lower thirds'),sl('giving','Giving'),sl('other','Notes, quotes, the rest'),fp('font','Font for verses and lyrics'),fp('head','Font for names and titles'));
+  const back=el('button','','Back to normal sizes');back.type='button';back.onclick=()=>{Object.assign(t,{scale:100,verse:100,lyrics:100,lower:100,giving:100,other:100});save().then(()=>textControls(box))};
+  box.replaceChildren(f,back,el('p','mini','To add your own font files, open Graphics, Text and fonts.'))}

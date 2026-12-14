@@ -48,7 +48,16 @@ DEFAULT["studio"] = dict(
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
   pics=dict(fit="overlay", secs=8, sort="new"),
   text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, font="", head=""))      # text size in percent, and fonts
-SECRET = ("alerts_url", "chat_url", "devices", "youtube_key")   # never sent to overlays
+SECRET = ("alerts_url", "chat_url", "devices", "youtube_key")
+def app_version():
+    """Changes whenever the app's files change, so open pages (OBS docks too) reload themselves after an update."""
+    h = hashlib.sha1()
+    for d in (WEB, HERE):
+        for f in sorted(os.listdir(d)):
+            p = os.path.join(d, f)
+            if os.path.isfile(p): h.update(f"{f}{os.path.getmtime(p)}{os.path.getsize(p)}".encode())
+    return h.hexdigest()[:12]
+VERSION = app_version()   # never sent to overlays
 lock = threading.RLock(); clients = []      # (queue, topics)
 replay_lock = threading.Lock()
 
@@ -216,7 +225,7 @@ def public(full=False):
     s = {k: v for k, v in conf.items() if k not in SECRET}
     if not full:      # overlays need the words of the current song only
         st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
-    s.update(fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
+    s.update(version=VERSION, fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
     return s
 def push(ev, topic=None):
     with lock:

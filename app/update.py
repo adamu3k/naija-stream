@@ -65,6 +65,7 @@ def apply():
 
 def restart():
     """Start a fresh copy of the server, then stop this one. The new copy waits for the port."""
+    if os.environ.get("INVOCATION_ID"): os._exit(75)      # Linux background service: systemd starts it again (Restart=on-failure)
     py = sys.executable
     if os.name == "nt":
         w = os.path.join(os.path.dirname(py), "pythonw.exe")
