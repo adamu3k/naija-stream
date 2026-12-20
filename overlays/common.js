@@ -60,13 +60,13 @@ function qr(text,size){const q=qrcode(0,'M');q.addData(text);q.make();const n=q.
   const w=el('div','qr');w.style.cssText=`width:${size}px;height:${size}px;background:#fff`;w.innerHTML=`<svg width="100%" height="100%" viewBox="0 0 ${n+6} ${n+6}" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;return w}
 // Bible search with type-ahead. Typing a book fills in its name, then chapters and verses are suggested.
 // Up and down choose, Tab completes, Enter shows the chosen verse, Esc closes. pick(verse) is called to show one.
-function bibleSearch(q,box,ver,pick){let items=[],at=-1,seq=0,t,last='';
+function bibleSearch(q,box,ver,pick,more=()=>''){let items=[],at=-1,seq=0,t,last='';
   const draw=()=>{box.replaceChildren(...items.map((x,i)=>{const b=el('button','sug'+(i===at?' at':''));b.type='button';b.tabIndex=-1;
       if(x.book){b.append(el('b','',x.book.name),el('span','',`${x.book.chapters} chapter${x.book.chapters>1?'s':''}`));b.onclick=()=>{q.value=x.book.name+' ';q.focus();run()}}
-      else{b.append(el('b','',x.v.ref),el('span','',x.v.text));b.onclick=()=>pick(x.v)}
+      else{b.append(el('b','',x.v.ref+(x.v.near?'  (same meaning)':'')),el('span','',x.v.text));b.onclick=()=>pick(x.v)}
       return b}));box.hidden=!items.length&&!box.dataset.note;if(box.dataset.note)box.append(el('p','mini',box.dataset.note));box.querySelector('.at')?.scrollIntoView({block:'nearest'})};
   async function run(fill){const text=q.value,n=++seq;if(!text.trim()){items=[];box.dataset.note='';return draw()}
-    const r=await fetch(`/api/bible?type=1&q=${encodeURIComponent(text)}&v=${ver()}`).then(r=>r.json()).catch(()=>({books:[],verses:[],error:'The stream app is not running'}));if(n!==seq)return;
+    const r=await fetch(`/api/bible?type=1&q=${encodeURIComponent(text)}&v=${ver()}${more()}`).then(r=>r.json()).catch(()=>({books:[],verses:[],error:'The stream app is not running'}));if(n!==seq)return;
     items=[...r.books.map(b=>({book:b})),...r.verses.map(v=>({v}))];at=items.length?0:-1;box.dataset.note=r.note||r.error||(!items.length&&text.trim().length>2?'Nothing found':'');
     const b=r.books[0];if(fill&&b&&r.books.length&&q.selectionEnd===text.length){const low=text.toLowerCase().replace(/\s+/g,''),name=b.name;if(name.toLowerCase().replace(/\s+/g,'').startsWith(low)&&name.length>text.length){q.value=name;q.setSelectionRange(text.length,name.length)}}
     draw()}
@@ -116,3 +116,10 @@ async function textControls(box){const t={...S.studio.text},save=()=>post('/api/
   const f=el('div','f');f.append(sl('scale','All writing'),sl('verse','Bible verses'),sl('lyrics','Lyrics'),sl('lower','Lower thirds'),sl('giving','Giving'),sl('other','Notes, quotes, the rest'),fp('font','Font for verses and lyrics'),fp('head','Font for names and titles'));
   const back=el('button','','Back to normal sizes');back.type='button';back.onclick=()=>{Object.assign(t,{scale:100,verse:100,lyrics:100,lower:100,giving:100,other:100});save().then(()=>textControls(box))};
   box.replaceChildren(f,back,el('p','mini','To add your own font files, open Graphics, Text and fonts.'))}
+// Where and how the Bible search looks. Remembered on this PC. Returns the settings as part of a link.
+const FIND={in:{all:'Whole Bible',ot:'Old Testament',nt:'New Testament',law:'Law (Genesis to Deuteronomy)',history:'History',poetry:'Job to Song of Solomon',psalms:'Psalms',proverbs:'Proverbs',prophets:'Prophets',gospels:'Gospels',letters:'Letters'},how:{all:'These words, then the same meaning',phrase:'Exactly these words',meaning:'Same meaning, any words'}};
+const findSet=()=>{try{return{in:'all',how:'all',...JSON.parse(localStorage.bibleFind||'{}')}}catch{return{in:'all',how:'all'}}},findQuery=()=>{const f=findSet();return`&in=${f.in}&how=${f.how}`};
+function findControls(done){const d=el('div','f'),f=findSet();for(const[k,n]of[['in','Look in'],['how','Find']]){const s=el('select'),l=el('label','',n);s.append(...Object.entries(FIND[k]).map(([v,t])=>new Option(t,v)));s.value=f[k];s.onchange=()=>{const x={...findSet(),[k]:s.value};try{localStorage.bibleFind=JSON.stringify(x)}catch{}done()};l.append(s);d.append(l)}return d}
+// Send files one by one. what: 'bibles/add' or 'song/file'.
+async function sendFiles(what,files,say,extra=()=>''){let last=null;for(const f of files){say('Reading '+f.name);const r=await fetch(`/api/${what}?name=${encodeURIComponent(f.name)}${extra(f)}`,{method:'POST',headers:{'X-Naija':'1'},body:f}).then(r=>r.json()).catch(()=>({error:'The stream app is not running'}));say(r.ok||r.error,!!r.error);if(!r.error)last=r;else if(files.length>1)await new Promise(r=>setTimeout(r,2500))}return last}
+function dropZone(d,run){d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');d.ondrop=e=>{e.preventDefault();d.classList.remove('over');run([...e.dataTransfer.files])}}

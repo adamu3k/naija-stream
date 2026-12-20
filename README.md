@@ -1,5 +1,5 @@
 # Naija Stream
-A streaming setup for OBS: scenes and graphics for games and church, one control panel, a Bible and song dock that listens, and streaming to several platforms. Works on Windows and Linux. Everything runs on your own computer.
+A streaming setup for OBS and vMix: scenes and graphics for games and church, one control panel, a Bible and song dock that listens, and streaming to several platforms. Works on Windows and Linux. Everything runs on your own computer.
 
 ## Install
 **Windows**: download `Naija-Stream-Setup.exe` from [Releases](https://github.com/adamu3k/naija-stream/releases) and open it. More below.
@@ -54,9 +54,11 @@ TikTok LIVE Studio needs no stream key. Press **Send vertical to TikTok LIVE Stu
 Open it from the top of the control panel. On Windows it is also inside OBS: Docks, Bible, Songs and Music.
 - **Listen** finds verses that are spoken, with how sure it is in percent. Press one to show it. Move the slider to hide weaker matches.
 - **Listening settings**: which sound to listen to, and whether very sure matches go on screen by themselves.
-- **Paraphrase**: verses said in other words are found too. What is heard is also compared with T4T (a meaning-based Bible) and BBE (Bible in Basic English), and the verse is shown in your chosen Bible. Turn it off in Listening settings.
+- **Paraphrase**: verses said in other words are found too. What is heard is compared with several Bibles, and the ones you added, and shown in your chosen Bible. Turn it off in Listening settings. It can still be wrong: with the slider low, look before you press.
+- **Type it yourself**: type a paraphrase or any words with a Bible reference and show them like a verse. "Start from the verse" fills in the Bible text to change. Saved ones are also found while listening.
 - **How a verse appears**: a box above the lower part of the screen, or a **band across the bottom**. The band uses your background picture (or the colour of your look), with your church logo and name on the right and the second logo in the corner; each can be switched off in Graphics Studio, Bible.
 - **Find a song**: type a title or any line. Matching slides are listed as you type; up and down choose, Enter shows that slide. Nothing saved? The last choice searches online.
+- **Type, paste or add lyrics**: in Songs. Paste words copied from the internet, or drop files: text, LRC, SRT, Word (.docx), ChordPro, SongSelect, OpenLyrics or OpenSong. Tidy up takes out chords, "Verse 1" labels and copyright lines and makes short slides. Songs can be edited and removed.
 - **Songs**: search lyrics online by title and artist, then press a slide to show it. Songs you have saved are recognised when they are sung. Songs you have not saved must be searched by name.
 - **Music**: add your own files as background music. It gets quieter while you talk.
 - **Sound**: hear yourself. For each sound (microphone, mixer, PC sound, background music) choose "Hear it" (you and the stream) or "Only me" (not sent to the stream), see its level, change the volume and switch noise clean-up. "Hear everything" lets you hear the whole stream in headphones.
@@ -80,8 +82,25 @@ With "Keep background music out of Twitch" on, Twitch gets track 4. If Twitch is
 - **Network camera**: paste its rtsp://, srt:// or http:// link.
 - **NDI**: install DistroAV from https://distroav.org and the NDI Runtime it asks for, then restart OBS. NDI has its own licence, so it is not included.
 
+## vMix
+Windows only. Open **vMix** at the top of the control panel.
+1. In vMix: Settings, Web Controller, tick Enabled. The page connects by itself.
+2. Add your cameras and microphone in vMix, then choose them on the page.
+3. Tick the scenes you want and press **Add to vMix**. It adds the live graphics (lower thirds, verses, lyrics, giving), background music and the scenes, with your cameras placed in them.
+4. In Stream control choose **I stream with: vMix**. Go live, Record, Mute mic and the scene buttons now work vMix.
+
+The Bible, songs, lower thirds and run sheet are used the same way as with OBS. The page can also switch inputs, fade to black, and set the volume and solo of each sound. Set your platforms and stream keys in vMix itself.
+- If vMix does not take a page by itself, the links are listed: in vMix, Add Input, Web Browser, 1920 x 1080.
+- Your own vMix titles can be filled through a Data Source: `http://127.0.0.1:7788/data/live.csv` or `live.xml`.
+- Each scene is one vMix input, or two with a camera. Small vMix editions allow few inputs.
+- Only with OBS: instant replay, vertical scenes, music that gets quieter while you talk, and Stream check.
+- vMix support was tested against the vMix manual with a simulated vMix, not yet with vMix itself.
+
 ## Graphics Studio
 Lower thirds, news ticker, Bible, lyrics, sermon notes, quotes, giving with a QR code, announcements, title cards, logo corner, your own pictures and a run sheet. Enter shows the preview, Esc clears the screen, left and right arrows change the lyrics slide. Check giving numbers twice before showing them.
+
+### More than one church
+**Church details** has a card for each church. Press **Open** and its details, lower thirds, giving, pictures, colours and run sheet come back; the church you leave is saved by itself. You can also change church at the top of Graphics Studio. Songs and Bibles are shared by all. Churches are kept on your computer, in `Streaming/churches`.
 
 ### Your church's look
 In **Church details**:
@@ -118,7 +137,9 @@ They are public domain or free to share (CC BY-SA). NIV, NKJV, ESV and most mode
 
 **Search as you type.** Type a few letters and the book is filled in (`joh` becomes John), Tab accepts it, then type `3:16` and press Enter to show the verse. Words work too: `faith hope` lists matching verses. Up and down arrows choose; Esc closes the list.
 
-**Add your own Bible.** In the dock, open "Add a Bible file". It accepts Zefania XML, OpenSong XML, OSIS XML, eBible VPL text, and JSON (for example from the scrollmapper bible_databases project on GitHub). It must have at least 1000 verses. Only add Bibles you are allowed to use.
+It also understands `john three sixteen`, misspelt books, `John 3:16,18` and `Rom 8:28; John 3:16`. If the words are not found, it lists verses with the same meaning. **Search settings** limits it to a part of the Bible, to exact words, or to the meaning.
+
+**Add your own Bible.** In the dock, open "Add a Bible file" and drop one or several files. It accepts XML of any common kind (Zefania, OpenSong, OSIS, USFX and others), USFM, JSON, CSV, plain text, and ZIP files of these. The name is taken from the file. It must have at least 1000 verses. Only add Bibles you are allowed to use.
 
 ## Good to know
 - Change names, colours or camera positions for good: edit `app/design.py`, close OBS, run `python3 app/build_obs.py fc26`. This replaces that game's scenes; old ones go to `backups`.
@@ -127,5 +148,5 @@ They are public domain or free to share (CC BY-SA). NIV, NKJV, ESV and most mode
 - Stream keys are stored by OBS, never in this folder's code. `backups` can contain them: do not share that folder.
 
 ## For developers
-`python3 tests/test_heard.py` checks verse finding. `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
+`python3 tests/test_heard.py` checks verse finding. `python3 tests/test_church.py` checks Bible and lyrics files, churches and vMix (simulated). `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
 Other people's work is listed in [THIRD-PARTY.md](THIRD-PARTY.md).

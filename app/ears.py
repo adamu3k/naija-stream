@@ -1,10 +1,15 @@
 """Listens, finds verses and songs, and keeps the list you choose from in the dock."""
 import json, os, subprocess, threading, time
-import heard, plat, speech
+import heard, plat, scripture, speech
+
+def own_item(x, n, score=None):
+    """A paraphrase you typed yourself, as an item for the list."""
+    p = scripture.place(x["ref"]) or (None, None, None)
+    return dict(kind="verse", ref=x["ref"], text=x["text"], version=x.get("version", ""), b=p[0], c=p[1], v=p[2], end=p[2], own=n, score=score, why="Yours")
 
 class Ears:
     def __init__(self, conf, push, show): self.conf, self.push, self.show = conf, push, show; self.p = None; self.ear = heard.Ear(); self.songs = heard.Songs(); self.reset(); self.note = ""; self.busy = False; self.level = 0; self.cv = threading.Condition()
-    def reset(self): self.items = []; self.text = ""; self.before = ""; self.looks = {}; self.shown = {}; self.job = None
+    def reset(self): self.items = []; self.text = ""; self.before = ""; self.looks = {}; self.shown = {}; self.job = None; self.start3 = None; self.said = set(); self.own = heard.Songs()
     def state(self):
         s = self.conf["listen"]
         return dict(type="heard", on=bool(self.p), ready=speech.ready(), busy=self.busy, note=self.note, text=self.text[-400:], level=self.level, items=[i for i in self.items if i["score"] >= s["min"]][:12])
@@ -25,7 +30,7 @@ class Ears:
         self.stop(); self.reset(); self.note = "Starting"
         self.p = subprocess.Popen([speech.PY, "-X", "utf8", os.path.join(plat.APP, "listen.py"), speech.MODEL, device or "default"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                   text=True, encoding="utf-8", cwd=plat.APP, creationflags=0x08000000 if os.name == "nt" else 0)
-        if self.conf["listen"].get("paraphrase", True): threading.Thread(target=lambda: [heard.verses(u) for u in heard.PARAPHRASE], daemon=True).start()      # ready before the first sentence
+        threading.Thread(target=heard.ready, daemon=True).start()      # ready before the first sentence
         threading.Thread(target=self.read, args=(self.p,), daemon=True).start(); threading.Thread(target=self.think, args=(self.p,), daemon=True).start(); self.tell(); return "Listening"
     def stop(self):
         p, self.p = self.p, None
@@ -59,10 +64,20 @@ class Ears:
             if not job or self.p is not p: continue
             before, now, final = job; s = self.conf["listen"]; v = s["version"]
             tail = " ".join((before + " " + now).split()[-40:])
-            found = self.ear.references(now, v, final) + heard.quotes(tail, v)
-            if s.get("paraphrase", True): found += heard.paraphrase(tail, v)
+            refs = self.ear.references(now, v, final); self.settle(now, refs); place = self.ear.place if time.time() - self.ear.when < 900 else None
+            found = refs + [f for f in heard.find(tail, v, near=place) if f["why"] != "Paraphrase" or s.get("paraphrase", True)]
+            mine = self.conf["studio"].get("own", [])
+            if mine: found += [own_item(mine[f["song"]], f["song"], f["score"]) for f in self.own.find(tail, [dict(title=x["ref"], text=x["text"]) for x in mine])]
             if s["songs"]: found += self.songs.find(tail, self.conf["studio"]["songs"])
             self.add([f for f in found if f["score"] >= 35], final); time.sleep(.12)
+
+    def settle(self, now, refs):
+        """While a sentence is still being heard, "verse six" can become "verse sixteen". Forget the first reading when it does."""
+        first = now.split()[:2]; keys = {("verse", f["ref"], None) for f in refs}
+        if first != self.start3: self.start3 = first; self.said = set()
+        gone = self.said - keys
+        if gone: self.items = [i for i in self.items if tuple(i["key"]) not in gone or tuple(i["key"]) in self.shown]
+        self.said = keys
 
     def add(self, found, final):
         t = time.time(); best = {}
@@ -80,7 +95,7 @@ class Ears:
         auto = self.conf["listen"]["auto"]
         if auto and best:
             k, f = max(best.items(), key=lambda x: x[1]["score"])
-            if f["score"] >= auto and f["why"] != "Chapter only" and (final or self.looks[k] >= 2) and t - self.shown.get(k, 0) > 60:      # never on one glance
+            if f["score"] >= auto and f["why"] != "Chapter only" and not f.get("open") and (final or self.looks[k] >= 2) and t - self.shown.get(k, 0) > 60:      # never on one glance
                 self.shown[k] = t; self.show(f)
         self.tell()
     def pick(self, id):

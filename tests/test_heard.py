@@ -20,10 +20,10 @@ for t, want in REF:
     r = heard.Ear().references(t)
     if want: check(r and r[0]["ref"] == want, t, "->", [(x["ref"], x["score"]) for x in r])
 for t in NOT:
-    r = [x for x in heard.Ear().references(t) if x["score"] >= 60]; q = [x for x in heard.quotes(t) if x["score"] >= 60]
-    check(not r and not q, "nothing in:", t, [(x["ref"], x["score"], x["why"]) for x in r + q], "best words", [(x["ref"], x["score"]) for x in heard.quotes(t)[:1]])
+    r = [x for x in heard.Ear().references(t) if x["score"] >= 60]; q = [x for x in heard.find(t) if x["score"] >= 60]
+    check(not r and not q, "nothing in:", t, [(x["ref"], x["score"], x["why"]) for x in r + q], "best words", [(x["ref"], x["score"]) for x in heard.find(t)[:1]])
 for t, want in SAID:
-    s = time.time(); r = heard.quotes(t); ms = (time.time() - s) * 1000
+    s = time.time(); r = heard.find(t); ms = (time.time() - s) * 1000
     check(r and r[0]["ref"] == want, t, "->", [(x["ref"], x["score"]) for x in r[:3]], f"{ms:.0f} ms")
 e = heard.Ear(); e.references("john chapter three verse sixteen"); check(e.references("next verse")[0]["ref"] == "John 3:17", "next verse"); check(e.references("verse twenty")[0]["ref"] == "John 3:20", "verse twenty"); check(e.references("now chapter four verse two")[0]["ref"] == "John 4:2", "chapter four verse two")
 L = [dict(title="Amazing Grace", text="Amazing grace! how sweet the sound\nThat saved a wretch like me!\n\nI once was lost, but now am found,\nWas blind, but now I see."), dict(title="Holy, Holy, Holy", text="Holy, holy, holy! Lord God Almighty!\nEarly in the morning our song shall rise to Thee;\n\nHoly, holy, holy! merciful and mighty!\nGod in three persons, blessed Trinity!")]

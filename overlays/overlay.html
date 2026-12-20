@@ -153,8 +153,9 @@ function draw(){
 }
 // Pages stay loaded, so restart the countdown and entrance each time the scene comes on.
 addEventListener('obsSourceActiveChanged',e=>{if(e.detail.active&&S){shown=performance.now();draw()}});
+onEvent(e=>{if(e.type==='onair'&&e.scene===key&&S){shown=performance.now();draw()}});      // vMix put this scene on air
 // Only redraw when something this scene uses has changed, so typing in the panel does not restart other scenes.
-const uses=()=>{const{live,studio,...r}=S,u=s=>JSON.stringify(s);let x=u({...r,hypes:0,platforms:0});if(S.games[game]?.kind==='church'){const{cues,ticker,...t}=studio;x+=u({c:t.church,b:t.bug,l:t.look,on:!!S.live.on.brand});
+const uses=()=>{const{live,studio,mixscene,churches,...r}=S,u=s=>JSON.stringify(s);let x=u({...r,hypes:0,platforms:0});if(S.games[game]?.kind==='church'){const{cues,ticker,...t}=studio;x+=u({c:t.church,b:t.bug,l:t.look,on:!!S.live.on.brand});
   x+=u({c_lyrics:[t.song,t.songs],c_worship:[t.song.i,t.songs.map(s=>s.title)],c_notes:t.notes,c_verse:t.verse,c_versecam:t.verse,c_quote:t.quote,c_giving:t.giving,c_announce:t.announce,c_two:t.people,c_testimony:[t.people,t.lower.i],c_words:[live.last,t.song,t.songs,t.notes,t.verse]}[key])}return x};
 Promise.all(['850 40px Saira','800 40px Urbanist','40px MrDafoe','40px ShareTechMono','500 40px Newsreader'].map(f=>document.fonts.load(f))).finally(()=>onState(()=>{const n=uses();if(n!==sig){sig=n;draw()}}));
 </script></body></html>

@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.request, urllib.error
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import av, design, ears, heard, health, lyrics, plat, re, scripture, speech, update
+import av, churches, design, ears, heard, health, lyrics, plat, re, scripture, speech, update, vmix
 from obsws import OBS, OBSError
 ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
 PLUG = plat.PLUGIN_CONFIG
@@ -25,6 +25,9 @@ DEFAULT = dict(
 DEFAULT["listen"] = dict(min=45, auto=0, songs=True, version="kjv", device="", paraphrase=True)      # accuracy in percent; auto 0 = never by itself
 DEFAULT["music"] = dict(on=False, volume=40, shuffle=True, duck=True, file="", source="files", yt=[], ytcur="")      # source: your files or YouTube
 DEFAULT["youtube_key"] = ""      # free YouTube Data API key, only for searching
+DEFAULT["mixer"] = "obs"      # the program you stream with: obs or vmix
+DEFAULT["vmix"] = dict(port=8088, overlay=4, cams={}, scenes=list(vmix.MAIN))      # cams: which vMix input is camera 1, camera 2 and the microphone
+DEFAULT["church_id"] = ""      # the church preset in use
 DEFAULT["devices"] = {}                  # cameras and sound you picked; used in every scene collection
 DEFAULT["studio"] = dict(
   bug=True,
@@ -42,13 +45,13 @@ DEFAULT["studio"] = dict(
   quote=dict(text="Write a quote from the message here.", by="Pastor's name"),
   giving=dict(title="Give", line="Thank you for giving", link="", qr="link", qrcap="Scan to give", items=[dict(k="Mobile money", v=""), dict(k="Bank transfer", v=""), dict(k="USSD code", v=""), dict(k="Merchant ID", v=""), dict(k="Website", v="")]),
   announce=dict(title="Midweek service", when="Wednesday, 6:30 PM", text="Join us in person or online."),
-  cues=[],
+  cues=[], own=[],      # own: paraphrases you typed yourself
   look="standard",      # "glory": warm gold light, white and deep red, like a church event flyer
   brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass", pos2="tl", x2=12, y2=6, size2=100),
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
   pics=dict(fit="overlay", secs=8, sort="new"),
   text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, font="", head=""))      # text size in percent, and fonts
-SECRET = ("alerts_url", "chat_url", "devices", "youtube_key")
+SECRET = ("alerts_url", "chat_url", "devices", "youtube_key", "vmix")
 def app_version():
     """Changes whenever the app's files change, so open pages (OBS docks too) reload themselves after an update."""
     h = hashlib.sha1()
@@ -71,6 +74,7 @@ def load():
             for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
     for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
     for k, v in DEFAULT["music"].items(): s["music"].setdefault(k, v)
+    for k, v in DEFAULT["vmix"].items(): s["vmix"].setdefault(k, v)
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
@@ -221,11 +225,51 @@ def save():
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(conf, f, indent=1, ensure_ascii=False)
     os.replace(tmp, CONF)
+def church(d):
+    """Save, open, add or remove a church. The one you leave is always saved first, so nothing you typed is lost."""
+    global live
+    cmd, i = d.get("cmd"), str(d.get("id", ""))
+    with lock:
+        st = conf["studio"]; now = conf["church_id"]
+        if now and not os.path.isfile(os.path.join(churches.path(now), "church.json")): now = ""
+        def keep():
+            nonlocal now
+            if not now: now = churches.new_id(st["church"].get("name", "") or "church")
+            churches.save(now, st)
+        if cmd == "save": keep(); msg = st["church"]["name"].strip() + " saved"
+        elif cmd in ("open", "new", "copy"):
+            if cmd == "open": churches.read(i)
+            else:
+                name = str(d.get("name", "")).strip()[:100]
+                if not name: raise ValueError("Type the name of the church")
+            if cmd == "open" and i == now: keep(); msg = "This church is already open. Saved."
+            else:
+                keep()
+                if cmd == "open": new = churches.load(i, st)
+                else:
+                    new = churches.copy(st); i = churches.new_id(name)
+                    if cmd == "new":
+                        fresh = churches.copy(DEFAULT["studio"]); new.update({k: fresh[k] for k in churches.PARTS}); new["verse"] = {**st["verse"], **{k: fresh["verse"][k] for k in ("style", "bar_bg", "bar_logo", "bar_name", "bar_logo2")}}
+                        for f in churches.pictures(MEDIA): os.remove(os.path.join(MEDIA, f))
+                    new["church"]["name"] = name
+                for k, v in DEFAULT["studio"].items(): new.setdefault(k, v)
+                new["lower"]["i"] = max(0, min(int(new["lower"].get("i", 0)), len(new["people"]) - 1)); conf["studio"] = new; now = i
+                if cmd != "open": churches.save(i, new)
+                for k in [k for k in live["on"] if k not in ("picture", "lyrics", "verse")]:      # the other church's name must not stay on air
+                    if k == "brand": live["on"][k] = dict(new["brand"])
+                    else: live["on"].pop(k)
+                msg = new["church"]["name"].strip() + " is ready"
+        elif cmd == "remove":
+            if i == now: raise ValueError("This church is open. Open another one first, then remove it.")
+            churches.remove(i); msg = "Removed. A copy is in the backups folder."
+        else: raise ValueError("Unknown command")
+        conf["church_id"] = now; save()
+    tell(); return msg
 def public(full=False):
     s = {k: v for k, v in conf.items() if k not in SECRET}
     if not full:      # overlays need the words of the current song only
         st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
-    s.update(version=VERSION, fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
+    s.update(version=VERSION, mixscene=MIX["scene"], churches=churches.every() if full else [], fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
     return s
 def push(ev, topic=None):
     with lock:
@@ -235,12 +279,16 @@ def push(ev, topic=None):
             if ev["type"] == "state" and "full" not in topics:
                 cut = cut or dict(type="state", state=public()); q.put(cut)
             else: q.put(ev)
+MIX = dict(scene="")      # the church scene that is on air in vMix, so the live graphics do not repeat its words
 def tell(): push(dict(type="state", state=public(True)))
 def show_heard(f):
     """Put a verse or song slide from the list on screen."""
     with lock:
         st = conf["studio"]
-        if f["kind"] == "verse": st["verse"].update(ref=f["ref"], text=f["text"], version=f["version"]); hear.ear.at(f["b"], f["c"], f.get("end") or f["v"]); data = dict(ref=f["ref"], text=f["text"], version=f["version"], style=st["verse"].get("style", "box"))
+        if f["kind"] == "verse":
+            st["verse"].update(ref=f["ref"], text=f["text"], version=f["version"])
+            if f.get("b") is not None and heard.valid(f["b"], f["c"], f["v"]): hear.ear.at(f["b"], f["c"], f.get("end") or f["v"])
+            data = dict(ref=f["ref"], text=f["text"], version=f["version"], style=st["verse"].get("style", "box"))
         else:
             if not 0 <= f["song"] < len(st["songs"]): raise ValueError("That song was removed")
             st["song"].update(i=f["song"], slide=f["slide"]); data = None
@@ -372,11 +420,91 @@ def why_closed(e):
     if cfg and not cfg.get("server_enabled", True): return dict(open=False, running=True, fix="websocket", why="OBS is open, but its remote control is off. Press Fix, then restart OBS.")
     if "password" in str(e): return dict(open=False, running=True, fix="websocket", why="OBS is open, but refused the password. Press Fix, then restart OBS.")
     return dict(open=False, running=True, why="OBS is open and still starting, or busy. Trying again.", detail=str(e)[:200])
+# ---- vMix in place of OBS ----
+VSET = dict(busy=False, note="", missing=[])
+def vm(): return vmix.Vmix(conf["vmix"]["port"])
+def vmix_scene(title):
+    """Remember which of our scenes is on air, and restart its countdown and entrance."""
+    k = next((k for k in vmix.SCENES if vmix.title(k) == title), "")
+    if k != MIX["scene"]: MIX["scene"] = k; tell(); push(dict(type="onair", scene=k))
+def vmix_status():
+    try: r = vmix.status(vm(), conf["vmix"])
+    except (OSError, vmix.VmixError) as e: r = vmix.closed(); r.update(why=str(e)) if isinstance(e, vmix.VmixError) else None; return r
+    vmix_scene(r["scene"]); return r
+def vmix_setup(scenes):
+    if VSET["busy"]: return "Already adding"
+    v = vm(); v.state(); scenes = [k for k in vmix.SCENES if k in scenes]
+    with lock: conf["vmix"]["scenes"] = scenes; save()
+    def run():
+        try: n, VSET["missing"] = vmix.setup(v, conf["vmix"], scenes, lambda t: VSET.update(note=t)); VSET["note"] = f"Ready: {n} pages in vMix." if not VSET["missing"] else "vMix did not add some pages by itself. Add them by hand with the links below."
+        except (OSError, vmix.VmixError) as e: VSET["note"] = str(e)
+        finally: VSET["busy"] = False; STAT["at"] = 0
+    VSET.update(busy=True, note="Starting", missing=[]); threading.Thread(target=run, daemon=True).start(); return "Adding the pages to vMix"
+def vmix_do(d):
+    c = d.get("cmd"); v = vm(); key = str(d.get("key", ""))
+    if c == "setup": return vmix_setup(list(d.get("scenes") or []))
+    if c == "set":
+        with lock:
+            m = conf["vmix"]
+            if "port" in d: m["port"] = max(1, min(65535, int(d["port"])))
+            if d.get("overlay") in (1, 2, 3, 4): old, m["overlay"] = m["overlay"], d["overlay"]
+            for k in ("cam", "cam2", "mic"):
+                if k in d: m["cams"][k] = str(d[k])
+            save()
+        if "cam" in d or "cam2" in d: vmix.cams(v, conf["vmix"])
+        if "overlay" in d and (g := vmix.by(v.state(), vmix.GFX)): v.call(f"OverlayInput{old}Out"); v.call(f"OverlayInput{m['overlay']}In", Input=g["key"])
+        return "Saved"
+    if c == "graphics":
+        s = v.state(); g = vmix.by(s, vmix.GFX); n = conf["vmix"]["overlay"]
+        if not g: raise ValueError("Add the pages to vMix first")
+        if s["overlays"].get(n) == g["n"]: v.call(f"OverlayInput{n}Out"); return "Live graphics off"
+        v.call(f"OverlayInput{n}In", Input=g["key"]); return "Live graphics on"
+    if c == "preview": v.call("PreviewInput", Input=key); return "In Preview"
+    if c == "cut": v.call("CutDirect", Input=key); return "On air"
+    if c == "fade": v.call("Fade", Input=key, Duration=500); return "On air"
+    if c == "volume": v.call("SetVolume", Input=key, Value=max(0, min(100, int(d["to"])))); return "Volume set"
+    if c == "mute": v.call("AudioOff" if d.get("on") else "AudioOn", Input=key); return "Muted" if d.get("on") else "Sound on"
+    if c == "solo": v.call("SoloOn" if d.get("on") else "SoloOff", Input=key); return "Done"
+    if c == "ftb": v.call("FadeToBlack"); return "Done"
+    if c == "reload":
+        for i in v.state()["inputs"]:
+            if vmix.ours(i) and i["type"].lower() == "browser": v.call("BrowserReload", Input=i["key"])
+        return "Pages reloaded"
+    raise ValueError("Unknown command")
+def vmix_action(a, d):
+    """The buttons you know from Stream control and the dock, for vMix."""
+    v = vm(); s = v.state()
+    if a == "scene": t = vmix.show(v, d["name"]); vmix_scene(t); return t
+    if a == "golive":
+        if not s["live"]: v.call("StartStreaming")
+        if not wait_for(lambda: v.state()["live"], 15, .5): raise vmix.VmixError("vMix did not start the stream. In vMix, press the small wheel next to Stream and fill in your platform and key.")
+        if conf["record_with_stream"] and not s["recording"]: v.call("StartRecording")
+        return "Live with vMix"
+    if a == "stop":
+        if s["live"]: v.call("StopStreaming")
+        if s["recording"]: v.call("StopRecording")
+        return "Stream and recording stopped"
+    if a == "record": v.call("StartStopRecording"); return "Recording toggled"
+    if a == "mic":
+        m = next((i for i in s["inputs"] if i["key"] == conf["vmix"]["cams"].get("mic")), None)
+        if not m: raise vmix.VmixError("Choose your microphone on the vMix page first")
+        v.call("AudioOn" if m["muted"] else "AudioOff", Input=m["key"]); return "Mic on" if m["muted"] else "Mic muted"
+    if a == "collection": raise vmix.VmixError("With vMix the church scenes are used. Choose OBS at the top to change game.")
+    raise vmix.VmixError("This button works with OBS. In vMix, use the vMix page or vMix itself.")
+def feed():
+    """What is on screen, as one row, for vMix titles (Data Sources) and other programs."""
+    on, st = live["on"], conf["studio"]; g = lambda e, k: str(on.get(e, {}).get(k, "") or "")
+    row = dict(verse_ref=g("verse", "ref"), verse_text=g("verse", "text"), verse_version=g("verse", "version"), lyrics=g("lyrics", "text"), name=g("lower", "name"), role=g("lower", "role"), notes_title=g("notes", "title"), notes=g("notes", "lines"), quote=g("quote", "text"), quote_by=g("quote", "by"),
+        announce_title=g("announce", "title"), announce_when=g("announce", "when"), church=st["church"]["name"], service=st["church"]["service"], sermon=st["church"]["topic"], preacher=st["church"]["preacher"], giving_title=st["giving"]["title"])
+    for n, x in enumerate(st["giving"]["items"][:6], 1): row[f"giving{n}_name"] = x["k"]; row[f"giving{n}"] = x["v"]
+    return row
+
 STAT = dict(at=0, r=None); stat_lock = threading.Lock()
 def obs_status():
     """Cached for a second, so several pages asking at once cost OBS one round of questions."""
     with stat_lock:
         if STAT["r"] and time.time() - STAT["at"] < 1.0: return STAT["r"]
+        if conf["mixer"] == "vmix": STAT.update(r=vmix_status(), at=time.time()); return STAT["r"]
         r = None
         for attempt in (1, 2):      # OBS can be slow to answer while a scene loads
             try:
@@ -505,6 +633,7 @@ def item_show(o, scene, source, on):
     o.call("SetSceneItemEnabled", sceneName=scene, sceneItemId=i, sceneItemEnabled=on)
 
 def action(a, d):
+    if conf["mixer"] == "vmix": return vmix_action(a, d)
     o = OBS()
     try:
         if a in ("replay", "highlights") and "11 Instant Replay" not in [x["sceneName"] for x in o.call("GetSceneList")["scenes"]]:
@@ -567,7 +696,7 @@ def clean(new):
     """Accept only known settings with the right type."""
     out = {}
     for k, v in new.items():
-        if k not in DEFAULT or k in ("devices", "music", "youtube_key"): continue      # these have their own buttons
+        if k not in DEFAULT or k in ("devices", "music", "youtube_key", "vmix", "church_id"): continue      # these have their own buttons
         d = DEFAULT[k]
         if type(d) is int: out[k] = max(0, min(36000, int(v)))
         elif type(v) is not type(d): continue
@@ -575,6 +704,7 @@ def clean(new):
         elif k == "studio":
             if len(json.dumps(v)) > 4_000_000: raise ValueError("Too much text")
             out[k] = {**conf["studio"], **{a: b for a, b in v.items() if a in d and type(b) is type(d[a])}}
+        elif k == "mixer": out[k] = "vmix" if v == "vmix" else "obs"; STAT["at"] = 0
         elif k == "listen":
             out[k] = {**conf[k], **{a: b for a, b in v.items() if a in d and type(b) is type(d[a])}}; out[k].update(min=max(35, min(99, out[k]["min"])), auto=max(0, min(99, out[k]["auto"])))
             if out[k]["version"] not in scripture.NAMES: out[k]["version"] = "kjv"
@@ -597,7 +727,7 @@ class H(BaseHTTPRequestHandler):
         if not self.ok_host(): return self.send(403, {"error": "local only"})
         u = urlparse(self.path); p = u.path
         if p == "/api/events": return self.events()
-        if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k != "youtube_key"}, "has_youtube_key": bool(conf.get("youtube_key"))})
+        if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k != "youtube_key"}, "churches": churches.every(), "has_youtube_key": bool(conf.get("youtube_key"))})
         if p == "/api/listen": return self.send(200, hear.state())
         if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
@@ -613,13 +743,28 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, yt_search(q) if q.strip() else dict(videos=[]))
         if p == "/api/bible":
             q = parse_qs(u.query); text, v = q.get("q", [""])[0][:200], q.get("v", ["kjv"])[0]
-            try: return self.send(200, scripture.suggest(text, v) if q.get("type") else dict(verses=scripture.find(text, v)))
+            try: return self.send(200, heard.search(text, v, q.get("in", ["all"])[0], q.get("how", ["all"])[0], bool(q.get("type"))))
             except ValueError as e: return self.send(200, dict(verses=[], books=[], error=str(e)))
         if p == "/api/bibles": return self.send(200, dict(versions=scripture.versions()))
         if p == "/api/lyrics":
             q = parse_qs(u.query)
             try: return self.send(200, dict(songs=lyrics.search(q.get("t", [""])[0], q.get("a", [""])[0])))
             except ValueError as e: return self.send(200, dict(songs=[], error=str(e)))
+        if p == "/api/vmix":
+            r = obs_status() if conf["mixer"] == "vmix" else vmix_status()
+            return self.send(200, dict(r, setup=VSET, conf=conf["vmix"], mixer=conf["mixer"], links=[dict(key=k, name=vmix.title(k), page=vmix.page(k), link=vmix.link(k), cams=sorted(x[1])) for k, x in vmix.SCENES.items()], gfx=dict(name=vmix.GFX, link=vmix.link(vmix.GFX)), music=dict(name=vmix.MUSIC, link=vmix.link(vmix.MUSIC))))
+        if p in ("/data/live.csv", "/data/live.xml", "/data/live.json"):
+            row = feed()
+            if p.endswith("json"): return self.send(200, [row])
+            if p.endswith("csv"):
+                import csv, io
+                f = io.StringIO(); w = csv.writer(f); w.writerow(row); w.writerow(row.values()); return self.send(200, ("\ufeff" + f.getvalue()).encode(), "text/csv; charset=utf-8")
+            from xml.sax.saxutils import escape
+            return self.send(200, ('<?xml version="1.0" encoding="utf-8"?><rows><row>' + "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in row.items()) + "</row></rows>").encode(), "text/xml; charset=utf-8")
+        if p.startswith("/church/"):
+            a = [unquote(x) for x in p[8:].split("/")]; f = os.path.join(churches.DIR, os.path.basename(a[0]), os.path.basename(a[-1]))
+            if len(a) == 2 and os.path.basename(f) in churches.pictures(os.path.dirname(f)): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "image/png"))
+            return self.send(404, {"error": "not found"})
         if p == "/api/levels": return self.send(200, meter.read())
         if p == "/api/music": return self.send(200, dict(music=conf["music"], files=av.songs(), now=playing, folder=av.MUSIC))
         if p.startswith("/music/"): return self.song(av.music_path(unquote(p[7:])))
@@ -637,7 +782,7 @@ class H(BaseHTTPRequestHandler):
             if u and p.endswith("chat"): u = chat_link(u)
             if not u and p.endswith("chat"): u = "/chat.html?" + urlparse(self.path).query
             return self.send(302, b"", extra=[("Location", u)]) if u else self.send(200, b"<!DOCTYPE html><title>No widget</title>", "text/html")
-        name = {"/": "panel.html", "/panel": "panel.html", "/studio": "studio.html", "/dock": "dock.html"}.get(p, p.lstrip("/"))
+        name = {"/": "panel.html", "/panel": "panel.html", "/studio": "studio.html", "/dock": "dock.html", "/vmix": "vmix.html"}.get(p, p.lstrip("/"))
         f = os.path.realpath(os.path.join(WEB, name))
         if not f.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(f): return self.send(404, {"error": "not found"})
         self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
@@ -730,9 +875,16 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/api/bibles/add"):
             n = int(self.headers.get("Content-Length", 0)); q = parse_qs(urlparse(self.path).query)
             if not 0 < n < 60_000_000: self.close_connection = True; return self.send(413, {"error": "Use a Bible file under 60 MB"})
-            try: vid = scripture.add(self.rfile.read(n), q.get("name", [""])[0], q.get("abbr", [""])[0])
+            try: vid, n, books = scripture.add(self.rfile.read(n), q.get("title", [""])[0] or "file:" + os.path.splitext(q.get("name", [""])[0])[0], q.get("abbr", [""])[0])
             except Exception as e: return self.send(400, {"error": "This Bible file could not be read: " + str(e)[:200]})
-            tell(); return self.send(200, {"ok": "Bible added", "id": vid})
+            threading.Thread(target=heard.ready, daemon=True).start()      # listening compares with your Bibles too
+            tell(); return self.send(200, {"ok": f"{scripture.NAMES[vid]} added: {books} books, {n:,} verses", "id": vid})
+        if self.path.startswith("/api/song/file"):
+            n = int(self.headers.get("Content-Length", 0)); name = parse_qs(urlparse(self.path).query).get("name", ["song"])[0]
+            if not 0 < n < 10_000_000: self.close_connection = True; return self.send(413, {"error": "Use a lyrics file under 10 MB"})
+            try: t, x = lyrics.read(name, self.rfile.read(n))
+            except Exception as e: return self.send(400, {"error": f"{name}: " + (str(e) if isinstance(e, ValueError) else "this file could not be read")[:200]})
+            return self.send(200, add_lyrics(t, x))
         if self.path.startswith("/api/music/add"):
             try: return self.add_song()
             except ValueError as e: self.close_connection = True; return self.send(400, {"error": str(e)})
@@ -755,13 +907,41 @@ class H(BaseHTTPRequestHandler):
                 if c == "forget": hear.reset(); hear.tell(); r = "Cleared"
                 return self.send(200, {"ok": r or "Done"})
             if p == "/api/song/add":
-                t, x = str(d.get("title", "")).strip()[:160], str(d.get("text", "")).strip()[:60000]
+                x = str(d.get("text", "")).strip()[:60000]; x = lyrics.clean(x) if d.get("clean") else x
+                t = (str(d.get("title", "")).strip() or x.split("\n")[0])[:160]
                 if not t or not x: raise ValueError("That song has no words")
+                r = add_lyrics(t, x, d.get("at") if isinstance(d.get("at"), int) else None, bool(d.get("replace")), bool(d.get("show")))
+                if d.get("show"): studio(dict(cmd="show", el="lyrics"))
+                return self.send(200, r)
+            if p == "/api/song/remove":
                 with lock:
-                    L = conf["studio"]["songs"]; i = next((i for i, s in enumerate(L) if s["title"].lower() == t.lower()), None)
-                    if i is None: L.append(dict(title=t, text=x)); i = len(L) - 1
-                    conf["studio"]["song"].update(i=i, slide=0); save()
-                tell(); return self.send(200, {"ok": t + " added to your songs", "i": i})
+                    L = conf["studio"]["songs"]; i = int(d["i"])
+                    if len(L) < 2: raise ValueError("Keep at least one song")
+                    if not 0 <= i < len(L) or L[i]["title"] != d.get("title"): raise ValueError("The list has changed. Try again.")
+                    L.pop(i); g = conf["studio"]["song"]; was = g["i"]
+                    if was == i: g.update(i=0, slide=0); live["on"].pop("lyrics", None)
+                    elif was > i: g["i"] -= 1
+                    save()
+                tell(); return self.send(200, {"ok": "Song removed"})
+            if p == "/api/own":      # paraphrases you type yourself
+                with lock:
+                    L = conf["studio"]["own"]; c = d.get("cmd"); f = None
+                    if c in ("save", "show"):
+                        x = d.get("verse") or {}; x = dict(ref=str(x.get("ref", "")).strip()[:80], text=re.sub(r"\s+", " ", str(x.get("text", ""))).strip()[:2000], version=str(x.get("version", "")).strip()[:30])
+                        if not x["text"]: raise ValueError("Type the words first")
+                        x["ref"] = scripture.tidy(x["ref"])
+                        f = ears.own_item(x, -1)
+                        if c == "save":
+                            k = next((k for k, y in enumerate(L) if y["ref"].lower() == x["ref"].lower() and y["version"] == x["version"]), None) if x["ref"] else None
+                            if k is None: L.insert(0, x); del L[500:]
+                            else: L[k] = x
+                            save()
+                    elif c == "remove" and 0 <= int(d["i"]) < len(L) and L[int(d["i"])]["text"] == d.get("text"): L.pop(int(d["i"])); save()
+                    else: raise ValueError("Unknown command")
+                if c == "show": return self.send(200, {"ok": show_heard(f)})
+                tell(); return self.send(200, {"ok": "Saved" if c == "save" else "Removed"})
+            if p == "/api/church": return self.send(200, {"ok": church(d)})
+            if p == "/api/vmix": r = vmix_do(d); STAT["at"] = 0; return self.send(200, {"ok": r})
             if p == "/api/pictures/remove":
                 f = os.path.join(LIB, os.path.basename(str(d.get("name", ""))))
                 if os.path.isfile(f) and f.lower().endswith(PICS): os.remove(f)
@@ -798,8 +978,21 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/obs/fix": return self.send(200, {"ok": fix_websocket()})
             if p.startswith("/api/do/"): r = action(p[8:], d); STAT["at"] = 0; return self.send(200, {"ok": r})
             self.send(404, {"error": "not found"})
-        except ConnectionRefusedError: self.send(503, {"error": "OBS is not open"})
-        except (OBSError, OSError, KeyError, ValueError, TypeError) as e: self.send(409, {"error": str(e)})
+        except ConnectionRefusedError as e: self.send(503, {"error": str(e) if "vMix" in str(e) else "OBS is not open"})
+        except (OBSError, vmix.VmixError, OSError, KeyError, ValueError, TypeError) as e: self.send(409, {"error": str(e)})
+
+def add_lyrics(t, x, at=None, replace=False, use=False):
+    """Put a song in your library. A song with the same title gets a number, so the first one is never overwritten, unless you are editing it."""
+    with lock:
+        L = conf["studio"]["songs"]; i = at if replace and at is not None and 0 <= at < len(L) else next((i for i, s in enumerate(L) if s["title"].lower() == t.lower() and s["text"].strip() == x.strip()), None)
+        if i is None:
+            base, n = t, 2
+            while any(s["title"].lower() == t.lower() for s in L): t = f"{base} ({n})"; n += 1
+            L.append(dict(title=t, text=x)); i = len(L) - 1
+        else: L[i] = dict(title=t, text=x)
+        if use or "lyrics" not in live["on"]: conf["studio"]["song"].update(i=i, slide=0)      # never change the song that is on screen now
+        save()
+    tell(); return {"ok": t + (" saved" if replace else " added to your songs"), "i": i, "title": t}
 
 def with_obs(fn):
     """Run fn(o) with OBS when it is open, or fn(None) when it is closed."""
@@ -835,6 +1028,7 @@ def hotkeys():
             except (OSError, OBSError, KeyError) as e: print("hotkey:", e, flush=True)
 
 if __name__ == "__main__":
+    threading.Timer(4, heard.ready).start()      # ready before the first search or sentence
     if os.name == "nt": threading.Thread(target=hotkeys, daemon=True).start()
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"     # on Windows this would let two copies run at once
     ThreadingHTTPServer.request_queue_size = 256     # a whole scene collection connects at once

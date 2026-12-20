@@ -65,6 +65,8 @@ body.church .capsule .r,body.church .neon .r{color:#FFDF9A}body.church .an{top:1
 </style><body><div id="stage"></div><script src="/qrcode.js"></script><script src="/common.js"></script><script>
 const game=Q.get('game')||'variety',V=Q.get('v')==='1',DRAFT=Q.get('draft')==='1',skip=(Q.get('skip')||'').split(','),stage=document.getElementById('stage');document.body.classList.toggle('v',V);
 const on={};let draft=null;
+// In vMix one page lies over every scene, so words the scene already shows are left out here.
+const MIX=Q.get('mix')==='1',HIDE={c_lyrics:['lyrics'],c_verse:['verse'],c_versecam:['verse'],c_quote:['quote'],c_notes:['notes'],c_giving:['giving'],c_announce:['announce']};
 const mask=(c,t)=>{const m=el('div','m');m.append(el('div',c,t));return m};
 const shrink=(e,fits,s,min)=>{while(s>min&&!fits()){s-=2;e.style.fontSize=s+'px'}};
 const B={
@@ -103,10 +105,10 @@ const B={
  announce(d){const e=el('div','g an'),t=el('div','tx');if(S.media.flyer)e.append(Object.assign(new Image(),{src:S.media.flyer}));t.append(el('h3','',d.title));if(d.when)t.append(el('b','',d.when));if(d.text&&!S.media.flyer)t.append(el('p','',d.text));e.append(t);stage.append(e);return[e]},
 };
 function sync(){if(!S)return;theme(game);const want={...S.live.on};if(DRAFT){for(const k in want)delete want[k];if(draft)want[draft.el]=draft.data}
-  for(const k of Object.keys(B)){const d=skip.includes(k)?null:want[k],j=d?JSON.stringify(d)+JSON.stringify([S.media,S.studio.look,S.studio.text,S.fonts])+(k==='verse'?JSON.stringify([S.studio.verse.bar_bg,S.studio.verse.bar_logo,S.studio.verse.bar_name,S.studio.verse.bar_logo2,S.studio.church?.name]):''):'';if(on[k]?.j===j||(!on[k]&&!d))continue;
+  for(const k of Object.keys(B)){const d=skip.includes(k)||MIX&&HIDE[S.mixscene]?.includes(k)?null:want[k],j=d?JSON.stringify(d)+JSON.stringify([S.media,S.studio.look,S.studio.text,S.fonts])+(k==='verse'?JSON.stringify([S.studio.verse.bar_bg,S.studio.verse.bar_logo,S.studio.verse.bar_name,S.studio.verse.bar_logo2,S.studio.church?.name]):''):'';if(on[k]?.j===j||(!on[k]&&!d))continue;
     const old=on[k]?.e;if(old)old.forEach(e=>{if(d&&!['lower','announce','card'].includes(k))e.remove();else{e.classList.add('out');setTimeout(()=>e.remove(),460)}});
     if(d){const e=B[k](d,S.studio);on[k]={j,e};if(old&&k==='lyrics'&&e.length>1)e[0].style.animation='none'}else delete on[k]}
   document.body.classList.toggle('tick',!!on.ticker&&!V)}
-if(DRAFT)addEventListener('message',e=>{if(e.origin===location.origin&&e.data?.draft){draft=e.data.draft;sync()}});
+if(DRAFT)addEventListener('message',e=>{if(e.origin===location.origin&&e.data&&'draft' in e.data){draft=e.data.draft;sync()}});
 Promise.all(['40px Archivo','800 40px Saira','800 40px Urbanist','500 40px Newsreader'].map(f=>document.fonts.load(f))).finally(()=>{onState(sync);if(DRAFT)parent.postMessage({ready:1},location.origin)});
 </script></body></html>
