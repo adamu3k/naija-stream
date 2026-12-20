@@ -69,7 +69,7 @@ header button{display:inline-flex;align-items:center;gap:6px;flex:none;white-spa
 <section data-s="sound"><h2>Hear yourself</h2><p class="mini">Hear what goes to the stream in headphones. "Hear it" plays a sound to you and the stream; "Only me" lets you hear it without sending it. Use headphones, or the speakers will echo.</p>
 <div class="two"><button id="hearall">Hear everything</button><button id="hearoff">Stop hearing</button></div><div id="snd2"></div><p class="mini">You hear it on the PC's default speakers or headphones. To use other headphones, open OBS, Settings, Audio, Advanced, Monitoring device.</p></section>
 <section data-s="cams"><div id="obs"><p id="obst">Checking OBS</p><button id="obsfix" hidden>Fix</button></div>
-<h2>Cameras</h2><label>Camera 1<select id="cam1"></select></label><label id="cam2l">Camera 2<select id="cam2"></select></label><p class="mini" id="camnote"></p>
+<h2>Cameras</h2><div id="camsel"></div><button id="addcam" hidden>Add a camera</button><p class="mini" id="camnote"></p>
 <div class="two"><button id="mic2">Mute mic</button><button id="rec2">Record</button></div>
 <h2>Scenes</h2><div class="scn" id="scn"></div></section>
 </main><div id="msg" role="status"></div>
@@ -135,14 +135,15 @@ $('para').onchange=e=>listen({paraphrase:e.target.checked});$('vstyle').onchange
 let O={},ot;
 async function obs(){clearTimeout(ot);if(Q.get('tab'))return;O=await fetch('/api/status').then(r=>r.json()).catch(()=>({open:false,why:'The Naija Stream app is not running'}));
   $('dot').className=O.open?(O.live?'live':'ready'):O.running?'wait':'';$('dot').title=O.open?(O.live?'Live':'OBS is ready'):O.why||'OBS is closed';
-  const VM=O.mixer==='vmix';$('obst').textContent=O.open?(VM?(O.live?'Live with vMix':`vMix is ready. ${O.profile}`):O.live?`Live ${O.timecode.slice(0,8)}, ${O.dropped} frames dropped`:`OBS is ready. ${O.collection}, ${O.profile}`):O.why||'OBS is closed';$('cam1').closest('label').hidden=VM;if(VM)$('camnote').textContent='Cameras and sound: open the vMix page in Stream control.';$('obst').className=O.open?'ok':'bad2';$('obsfix').hidden=!O.fix;
+  const VM=O.mixer==='vmix';$('obst').textContent=O.open?(VM?(O.live?'Live with vMix':`vMix is ready. ${O.profile}`):O.live?`Live ${O.timecode.slice(0,8)}, ${O.dropped} frames dropped`:`OBS is ready. ${O.collection}, ${O.profile}`):O.why||'OBS is closed';if(VM)$('camnote').textContent='Cameras and sound: open the vMix page in Stream control.';$('obst').className=O.open?'ok':'bad2';$('obsfix').hidden=!O.fix;
   if(O.open){const opts=(cur,none)=>[new Option(none,''),...(O.cameras||[]).map(c=>new Option(c.name,c.id))].map(o=>(o.selected=o.value===(cur||''),o));
     const fill=(s,cur,n)=>{if(document.activeElement===s)return;const c=O.net?.cams?.[n];s.disabled=!!c&&c.type!=='usb';s.replaceChildren(...opts(cur,(O.cameras||[]).length?'Choose a camera':'No camera plugged in'));if(s.disabled)s.replaceChildren(new Option(c.type==='net'?'Phone or network camera (change in Stream control)':'NDI camera (change in Stream control)',''))};
-    fill($('cam1'),O.camera,1);$('cam2l').hidden=O.camera2==null;if(O.camera2!=null)fill($('cam2'),O.camera2,2);if(!VM)$('camnote').textContent=O.net?.cams?.[1]?'':'This scene collection has no camera.';
+    const ns=VM?[]:Object.keys(O.net?.cams||{}).map(Number).sort((a,b)=>a-b),cb=$('camsel');if(cb.dataset.n!==ns.join()){cb.dataset.n=ns.join();cb.replaceChildren(...ns.map(n=>{const l=el('label','',`Camera ${n}`),s=el('select');s.id='cs'+n;s.onchange=e=>send('/api/do/camera',{type:'usb',id:e.target.value,slot:n}).then(obs);l.append(s);return l}))}
+    for(const n of ns)fill($('cs'+n),O.net.cams[n].usb,n);$('addcam').hidden=VM||!ns.length||ns.length>=(O.net?.most||6);$('addcam').textContent=`Add camera ${ns.length+1}`;if(!VM)$('camnote').textContent=O.net?.cams?.[1]?'':'This scene collection has no camera.';
     $('mic2').textContent=O.mic_muted?'Unmute mic':'Mute mic';$('rec2').textContent=O.recording?'Stop recording':'Record';
     const sig=O.scenes.join();if($('scn').dataset.s!==sig){$('scn').dataset.s=sig;$('scn').replaceChildren(...O.scenes.map(n=>{const b=el('button','',n);b.dataset.n=n;b.onclick=async()=>{await send('/api/do/scene',{name:n},true);obs()};return b}))}
     $('scn').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===O.scene))}
-  else{$('scn').replaceChildren();$('scn').dataset.s='';for(const i of['cam1','cam2'])$(i).replaceChildren(new Option('Open OBS first',''))}
+  else{$('scn').replaceChildren();$('scn').dataset.s='';$('addcam').hidden=true;$('camsel').querySelectorAll('select').forEach(s=>s.replaceChildren(new Option('Open OBS first','')))}
   snd();ot=setTimeout(obs,(tab==='cams'||tab==='sound')&&!document.hidden?2500:12000)}
 // ---- hear yourself ----
 const SNM={mic:'Microphone',mixer:'Mixer or sound card',desktop:'PC sound',music:'Background music'},SIN={mic:'Mic',mixer:'Mixer',desktop:'Desktop Audio',music:'Background Music'};let sk2='';
@@ -154,7 +155,7 @@ function snd(){const s=O.sound||{},k=JSON.stringify(s);if(k===sk2||$('snd2').con
     r.append(top,lv,vl,two);return r}));if(!Object.keys(s).length)$('snd2').append(el('p','mini',O.mixer==='vmix'?'With vMix, sound is on the vMix page in Stream control.':O.open?'This scene collection has no sound inputs.':'Open OBS to choose your sound.'))}
 setInterval(async()=>{if(document.hidden||tab!=='sound'||!O.open)return;const v=await fetch('/api/levels').then(r=>r.json()).catch(()=>({}));document.querySelectorAll('#snd2 .lv i').forEach(b=>b.style.width=Math.min(100,Math.max(0,(20*Math.log10(Math.max(v[b.dataset.n]||0,1e-5))+60)/.6))+'%')},200);
 $('hearall').onclick=()=>send('/api/do/hearall',{on:true}).then(obs);$('hearoff').onclick=()=>send('/api/do/hearall',{on:false}).then(obs);
-$('cam1').onchange=e=>send('/api/do/camera',{type:'usb',id:e.target.value}).then(obs);$('cam2').onchange=e=>send('/api/do/camera',{type:'usb',id:e.target.value,second:true}).then(obs);
+$('addcam').onclick=()=>send('/api/do/addcam',{}).then(obs);
 $('mic2').onclick=()=>send('/api/do/mic').then(obs);$('rec2').onclick=()=>send('/api/do/record').then(obs);$('obsfix').onclick=()=>send('/api/obs/fix').then(obs);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)obs()});
 async function devices(){const r=await fetch('/api/status').then(r=>r.json()).catch(()=>({}));const m=r.sound||{},list=[['','Same microphone as OBS']];if(m.mixer)list.push(['mixer','The mixer or sound card chosen in Stream control']);(m.mic?.devices||[]).filter(d=>d.id!=='default').forEach(d=>list.push([d.id,d.name]));if(document.activeElement===$('dev'))return;$('dev').replaceChildren(...list.map(([v,t])=>new Option(t,v)));if(L.device&&!list.some(x=>x[0]===L.device))$('dev').append(new Option('Saved device (OBS is closed)',L.device));$('dev').value=L.device||''}

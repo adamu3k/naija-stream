@@ -77,8 +77,9 @@ Recordings have five sound tracks: 1 everything, 2 microphone, 3 game, 4 everyth
 With "Keep background music out of Twitch" on, Twitch gets track 4. If Twitch is an extra platform (through Aitum Multistream), the live Twitch stream also has no background music. If Twitch is your main service in OBS Settings, Stream, viewers hear the music live and only the saved video leaves it out.
 
 ## Cameras
+Up to 6 cameras. Press **Add camera 3** (and so on) in Stream control or in the dock, Cameras. Each new camera gets its own scene, **Camera 3**, a copy of your main camera scene with the same graphics. With three cameras or more there is also **All Cameras**, every camera side by side. **Remove** takes away a camera you added and its scene. Each camera can be USB, a phone, a network camera or NDI.
 - **USB, built in or capture card**: pick it in the panel.
-- **Phone over Wi-Fi (SRT)**: choose it, install Larix Broadcaster on the phone and type the address shown. On Linux with the ufw firewall, allow it once: `sudo ufw allow from 192.168.0.0/16 to any port 9710:9711 proto udp`. On Windows, choose Allow when the firewall asks.
+- **Phone over Wi-Fi (SRT)**: choose it, install Larix Broadcaster on the phone and type the address shown. Each camera has its own address (port 9710 for camera 1, 9711 for camera 2 and so on). On Linux with the ufw firewall, allow it once: `sudo ufw allow from 192.168.0.0/16 to any port 9710:9715 proto udp`. On Windows, choose Allow when the firewall asks.
 - **Network camera**: paste its rtsp://, srt:// or http:// link.
 - **NDI**: install DistroAV from https://distroav.org and the NDI Runtime it asks for, then restart OBS. NDI has its own licence, so it is not included.
 

@@ -408,7 +408,7 @@ def status(o):
         scene=safe(lambda: o.call("GetCurrentProgramScene")["sceneName"], ""), vertical_live=bool(vs.get("streaming")), platforms=plats,
         scenes=[x["sceneName"] for x in reversed(scenes) if not x["sceneName"].startswith("[")],
         cameras=safe(lambda: cameras(o), []), camera=get("Webcam").get(plat.CAMKEY, ""), camera2=get("Webcam 2").get(plat.CAMKEY, "") if "Webcam 2" in inputs else None, capture=get("Capture Card").get(plat.CAMKEY, "") if "Capture Card" in inputs else None, window="[Game]" in [x["sceneName"] for x in scenes],
-        sound=safe(lambda: av.sound(o, conf), {}), net=dict(address=av.address(), ndi=safe(lambda: av.has_ndi(o), False), cams={str(n): dict(type=conf["devices"].get(f"cam{n}", {}).get("type", "usb"), link=conf["devices"].get(f"cam{n}", {}).get("link", ""), ok=safe(lambda: av.camera_state(o, n), False)) for n in (1, 2) if "Webcam" + av.tail(n) in inputs}),
+        sound=safe(lambda: av.sound(o, conf), {}), net=dict(address=av.address(), ndi=safe(lambda: av.has_ndi(o), False), cams={str(n): dict(type=conf["devices"].get(f"cam{n}", {}).get("type", "usb"), link=conf["devices"].get(f"cam{n}", {}).get("link", ""), ok=safe(lambda: av.camera_state(o, n), False), usb=get("Webcam" + av.tail(n)).get(plat.CAMKEY, ""), extra=f"No camera {n} yet" in inputs) for n in range(1, av.MAX + 1) if "Webcam" + av.tail(n) in inputs}, most=av.MAX),
         mic_muted=safe(lambda: o.call("GetInputMute", inputName="Mic")["inputMuted"]) if "Mic" in inputs else None,
         fps=round(stats.get("activeFps", 0)), cpu=round(stats.get("cpuUsage", 0)), dropped=st.get("outputSkippedFrames", 0), lag=stats.get("renderSkippedFrames", 0))
 
@@ -656,10 +656,18 @@ def action(a, d):
         if a == "highlights": return highlights(o)
         if a == "mic": o.call("ToggleInputMute", inputName="Mic"); return "Mic toggled"
         if a == "camera":
-            slot = 2 if d.get("second") else 1; d = dict(type="usb", id=d["id"]) if "type" not in d else {k: d[k] for k in ("type", "id", "link", "secret", "sound") if k in d}
+            slot = int(d.get("slot") or (2 if d.get("second") else 1))
+            if not 1 <= slot <= av.MAX: raise ValueError("Unknown camera")
+            d = dict(type="usb", id=d["id"]) if "type" not in d else {k: d[k] for k in ("type", "id", "link", "secret", "sound") if k in d}
             av.set_camera(o, slot, d)
             with lock: conf["devices"][f"cam{slot}"] = d; save()
             return "Waiting for the phone" if d["type"] == "net" and d.get("link") in ("", None, av.PHONE) else "Camera set"
+        if a == "addcam":
+            n = av.add_camera(o); return f"Camera {n} added. Choose it below; the scene Camera {n} shows it" + (", and All Cameras shows them all" if len(av.slots(o)) >= 3 else "")
+        if a == "removecam":
+            n = int(d.get("slot", 0)); av.remove_camera(o, n)
+            with lock: conf["devices"].pop(f"cam{n}", None); save()
+            return f"Camera {n} removed"
         if a == "ndi": return av.ndi_names(o, int(d.get("slot", 1)))
         if a == "hearall":      # hear everything that goes to the stream, or nothing
             on = bool(d.get("on")); have = av.names(o)
