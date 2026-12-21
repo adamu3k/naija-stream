@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Naija Stream control server. Serves overlays and drives OBS. Listens on this computer only."""
+"""Naija Stream control server. Serves overlays and drives OBS. Listens on this computer only, unless you turn on Phone and tablet (remote.py)."""
 import base64, glob, hashlib, json, os, queue, shutil, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.request, urllib.error
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-import av, churches, design, ears, heard, health, lyrics, plat, re, scripture, speech, update, vmix
+import av, churches, design, ears, heard, health, lyrics, plat, re, remote, scripture, speech, update, vmix
 from obsws import OBS, OBSError
 ROOT = os.path.dirname(HERE); MEDIA = os.path.join(ROOT, "media"); WEB = os.path.join(ROOT, "overlays"); CONF = os.path.join(ROOT, "settings.json")
 PLUG = plat.PLUGIN_CONFIG
@@ -28,6 +28,7 @@ DEFAULT["youtube_key"] = ""      # free YouTube Data API key, only for searching
 DEFAULT["mixer"] = "obs"      # the program you stream with: obs or vmix
 DEFAULT["vmix"] = dict(port=8088, overlay=4, cams={}, scenes=list(vmix.MAIN))      # cams: which vMix input is camera 1, camera 2 and the microphone
 DEFAULT["church_id"] = ""      # the church preset in use
+DEFAULT["remote"] = remote.new()      # phones and tablets that may control the app
 DEFAULT["devices"] = {}                  # cameras and sound you picked; used in every scene collection
 DEFAULT["studio"] = dict(
   bug=True,
@@ -35,7 +36,7 @@ DEFAULT["studio"] = dict(
     welcome="Welcome to church", **{"break": "We will be right back"}, break_line="Stay with us. The service continues shortly.", end="Thank you for worshipping with us", end_line="God bless you. See you next service.",
     announce="Announcements", talk="In conversation", prayer="Let us pray", prayer_line="Send your prayer request in the chat.", testimony="Testimony time", chat="Church family", chat_line="Live chat"),
   people=[dict(name="Pastor's name", role="Lead Pastor"), dict(name="Worship leader", role="Worship Team"), dict(name="Guest speaker", role="Special Guest")],
-  lower=dict(i=0, style="capsule", secs=12),
+  lower=dict(i=0, style="capsule", secs=12, pair=[0, 1]),
   ticker=dict(label="News", text="Welcome. Thank you for joining us live.\nShare this stream with a friend.", style="dark", speed=120),
   verse=dict(q="John 3:16", v="kjv", ref="John 3:16", text="For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.", version="KJV",
     style="box", bar_bg="picture", bar_logo=True, bar_name=True, bar_logo2=True),      # bar: the verse pops up as a band across the bottom
@@ -51,7 +52,7 @@ DEFAULT["studio"] = dict(
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
   pics=dict(fit="overlay", secs=8, sort="new"),
   text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, font="", head=""))      # text size in percent, and fonts
-SECRET = ("alerts_url", "chat_url", "devices", "youtube_key", "vmix")
+SECRET = ("alerts_url", "chat_url", "devices", "youtube_key", "vmix", "remote")
 def app_version():
     """Changes whenever the app's files change, so open pages (OBS docks too) reload themselves after an update."""
     h = hashlib.sha1()
@@ -74,6 +75,7 @@ def load():
             for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
     for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
     for k, v in DEFAULT["music"].items(): s["music"].setdefault(k, v)
+    for k, v in DEFAULT["remote"].items(): s["remote"].setdefault(k, v)
     for k, v in DEFAULT["vmix"].items(): s["vmix"].setdefault(k, v)
     return s
 conf = load()
@@ -190,6 +192,58 @@ def studio(d):
             if "lyrics" in live["on"]: live["on"]["lyrics"] = data
         else: raise ValueError("Unknown command")
     tell(); return "Done"
+def people(d):
+    """The names of the people on screen: change them, show one name, or two side by side. A name that is on screen changes at once."""
+    cmd = d.get("cmd"); msg = None
+    with lock:
+        st = conf["studio"]; P, low = st["people"], st["lower"]
+        def at(k="i"):
+            i = d.get(k)
+            if type(i) is not int or not 0 <= i < len(P) or "was" in d and P[i]["name"] != d["was"]: raise ValueError("The list has changed. Try again.")
+            return i
+        if cmd in ("save", "add"):
+            x = {k: str(v).strip()[:120] for k, v in (d.get("person") or {}).items() if k in ("name", "role", "tag", "photo")}
+            if not x.get("name"): raise ValueError("Type the name first")
+            if cmd == "add":
+                if len(P) >= 200: raise ValueError("Remove some names first")
+                P.append({"role": "", **x}); msg = x["name"] + " added"
+            else:
+                i = at(); old = P[i]; P[i] = {**old, **x}; msg = "Saved"; air = live["on"].get("lower")
+                if air:
+                    air = json.loads(json.dumps(air))
+                    for a in (air, air.get("two")):
+                        if a and (a.get("name"), a.get("role") or "") == (old["name"], old.get("role") or ""): a.update(P[i])
+                    live["on"]["lower"] = air
+        elif cmd == "remove":
+            i = at()
+            if len(P) < 2: raise ValueError("Keep at least one name")
+            P.pop(i); fix = lambda k: 0 if k == i else k - (k > i)
+            low["i"] = fix(low["i"]); low["pair"] = [fix(k) for k in low["pair"]]; msg = "Name removed"
+        elif cmd == "pair":
+            a, b = at("a"), at("b")
+            if a == b: raise ValueError("Choose two different people")
+            low["pair"] = [a, b]; msg = "Saved"
+        elif cmd == "show": low["i"] = at(); data = {**P[low["i"]], "style": low["style"]}
+        elif cmd == "two":
+            pr = low["pair"]
+            if len(pr) != 2 or pr[0] == pr[1] or not all(type(k) is int and 0 <= k < len(P) for k in pr): raise ValueError("Choose two different people")
+            data = {**P[pr[0]], "style": low["style"], "two": dict(P[pr[1]])}
+        else: raise ValueError("Unknown command")
+        save()
+    if msg is None: return studio(dict(cmd="show", el="lower", data=data, secs=low["secs"]))
+    tell(); return msg
+def phones(d):
+    """Phone and tablet control: on, off, a new code, and removing a device."""
+    R = conf["remote"]; c = d.get("cmd")
+    if c == "on": remote.firewall(); remote.start(H); msg = "Phone and tablet control is on"
+    elif c == "off": remote.stop(); msg = "Phone and tablet control is off"
+    with lock:
+        if c in ("on", "off"): R["on"] = c == "on"
+        elif c == "new": n = remote.new(); R.update(key=n["key"], code=n["code"]); msg = "New code. Connected devices stay connected."
+        elif c == "remove": R["devices"] = [x for x in R["devices"] if x["id"] != d.get("id")]; msg = "Device removed"
+        else: raise ValueError("Unknown command")
+        save()
+    return msg
 class Cut:
     """The background remover. The model is downloaded once, when you first use it."""
     def __init__(self): self.busy = False; self.note = ""; self.lock = threading.Lock()
@@ -224,7 +278,11 @@ def save():
     tmp = CONF + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f: json.dump(conf, f, indent=1, ensure_ascii=False)
-    os.replace(tmp, CONF)
+    for wait in range(40):      # Windows can lock the file for a moment, for example while it is scanned
+        try: os.replace(tmp, CONF); break
+        except PermissionError:
+            if wait == 39: raise
+            time.sleep(.025)
 def church(d):
     """Save, open, add or remove a church. The one you leave is always saved first, so nothing you typed is lost."""
     global live
@@ -494,7 +552,8 @@ def vmix_action(a, d):
 def feed():
     """What is on screen, as one row, for vMix titles (Data Sources) and other programs."""
     on, st = live["on"], conf["studio"]; g = lambda e, k: str(on.get(e, {}).get(k, "") or "")
-    row = dict(verse_ref=g("verse", "ref"), verse_text=g("verse", "text"), verse_version=g("verse", "version"), lyrics=g("lyrics", "text"), name=g("lower", "name"), role=g("lower", "role"), notes_title=g("notes", "title"), notes=g("notes", "lines"), quote=g("quote", "text"), quote_by=g("quote", "by"),
+    two = on.get("lower", {}).get("two") or {}
+    row = dict(verse_ref=g("verse", "ref"), verse_text=g("verse", "text"), verse_version=g("verse", "version"), lyrics=g("lyrics", "text"), name=g("lower", "name"), role=g("lower", "role"), name2=str(two.get("name", "")), role2=str(two.get("role", "")), notes_title=g("notes", "title"), notes=g("notes", "lines"), quote=g("quote", "text"), quote_by=g("quote", "by"),
         announce_title=g("announce", "title"), announce_when=g("announce", "when"), church=st["church"]["name"], service=st["church"]["service"], sermon=st["church"]["topic"], preacher=st["church"]["preacher"], giving_title=st["giving"]["title"])
     for n, x in enumerate(st["giving"]["items"][:6], 1): row[f"giving{n}_name"] = x["k"]; row[f"giving{n}"] = x["v"]
     return row
@@ -704,7 +763,7 @@ def clean(new):
     """Accept only known settings with the right type."""
     out = {}
     for k, v in new.items():
-        if k not in DEFAULT or k in ("devices", "music", "youtube_key", "vmix", "church_id"): continue      # these have their own buttons
+        if k not in DEFAULT or k in ("devices", "music", "youtube_key", "vmix", "church_id", "remote"): continue      # these have their own buttons
         d = DEFAULT[k]
         if type(d) is int: out[k] = max(0, min(36000, int(v)))
         elif type(v) is not type(d): continue
@@ -725,6 +784,41 @@ class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
     def ok_host(self): return self.headers.get("Host", "") in (f"127.0.0.1:{design.PORT}", f"localhost:{design.PORT}")
+    def far(self): return getattr(self.server, "remote", False)
+    def gate(self):
+        """True when this request may go on. On this computer: only our own address. From the network: only devices you connected."""
+        if not self.far():
+            if self.ok_host(): return True
+            self.send(403, {"error": "local only"}); return False
+        p = urlparse(self.path).path; me = f"{self.connection.getsockname()[0]}:{self.server.server_address[1]}"; html = "text/html; charset=utf-8"
+        try: left = max(0, int(self.headers.get("Content-Length", 0)))
+        except ValueError: left = 0
+        def no(code, body, *a, **k):
+            self.close_connection = True
+            if 0 < left <= 65536:      # read what was sent first, or the answer is lost
+                self.connection.settimeout(5)
+                try: self.rfile.read(left)
+                except OSError: return False
+            self.send(code, body, *a, **k); return False
+        if self.headers.get("Host", "") != me or self.headers.get("Origin", "http://" + me) != "http://" + me or not remote.ipaddress.ip_address(self.client_address[0]).is_private: return no(403, {"error": "home network only"})
+        R = conf["remote"]; ua = self.headers.get("User-Agent", ""); get = self.command == "GET"; dev = remote.who(R, self.headers.get("Cookie"))
+        def welcome(t):
+            with lock: save()
+            return [("Set-Cookie", f"{remote.COOKIE}={t}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")]
+        if get and p.startswith("/r/"):
+            t = None if dev else remote.pair(R, ua, key=unquote(p[3:]) or "-")
+            return no(302, b"", extra=[("Location", "/dock")] + (welcome(t) if t else [])) if dev or t else no(401, remote.PAGE, html)
+        if not get and p == "/pair" and self.headers.get("X-Naija") == "1":
+            n, left = min(left, 1000), 0; self.connection.settimeout(5)
+            try: code = str(json.loads(self.rfile.read(n))["code"])
+            except (OSError, ValueError, KeyError, TypeError): return no(400, {"error": "Type the 6-digit code"})
+            try: t = remote.pair(R, ua, code=code)
+            except ValueError as e: return no(429, {"error": str(e)})
+            return no(200, {"ok": "Connected"}, extra=welcome(t)) if t else no(401, {"error": "That code is not right. Look at the streaming PC again."})
+        if not dev: return no(401, remote.PAGE, html) if get and p in ("/", "/dock", "/panel", "/studio", "/vmix") else no(401, {"error": "This device is not connected. Scan the code on the streaming PC."})
+        if p.startswith("/api/remote") or p == "/api/update" and not get: return no(403, {"error": "Do this on the streaming PC itself"})
+        if get and p == "/": return no(302, b"", extra=[("Location", "/dock")])
+        return True
     def send(self, code, body, ctype="application/json", extra=()):
         if not isinstance(body, bytes): body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
@@ -732,11 +826,12 @@ class H(BaseHTTPRequestHandler):
         for k, v in extra: self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
-        if not self.ok_host(): return self.send(403, {"error": "local only"})
+        if not self.gate(): return
         u = urlparse(self.path); p = u.path
         if p == "/api/events": return self.events()
-        if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k != "youtube_key"}, "churches": churches.every(), "has_youtube_key": bool(conf.get("youtube_key"))})
+        if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k not in ("youtube_key", "remote")}, "churches": churches.every(), "has_youtube_key": bool(conf.get("youtube_key"))})
         if p == "/api/listen": return self.send(200, hear.state())
+        if p == "/api/remote": return self.send(200, remote.state(conf["remote"]))
         if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
             r = dict(obs_status()); r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
@@ -822,7 +917,7 @@ class H(BaseHTTPRequestHandler):
         # WebSocket, because browsers allow only six ordinary live connections per site.
         key = self.headers.get("Sec-WebSocket-Key")
         origin = self.headers.get("Origin", "")
-        if not key or origin not in (f"http://127.0.0.1:{design.PORT}", f"http://localhost:{design.PORT}"): return self.send(403, {"error": "local only"})
+        if not key or origin not in ((f"http://{self.headers.get('Host')}",) if self.far() else (f"http://127.0.0.1:{design.PORT}", f"http://localhost:{design.PORT}")): return self.send(403, {"error": "local only"})
         self.send_response(101); self.send_header("Upgrade", "websocket"); self.send_header("Connection", "Upgrade")
         self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()); self.end_headers()
         def frame(text, op=1):
@@ -838,8 +933,11 @@ class H(BaseHTTPRequestHandler):
             while True:
                 frame(json.dumps(ev, ensure_ascii=False))
                 while True:
-                    try: ev = q.get(timeout=20); break
-                    except queue.Empty: frame("", 9)
+                    try: ev = q.get(timeout=20)
+                    except queue.Empty: ev = None
+                    if self.far() and not remote.who(conf["remote"], self.headers.get("Cookie")): raise OSError("removed")
+                    if ev: break
+                    frame("", 9)
         except OSError: pass
         finally:
             self.close_connection = True
@@ -857,7 +955,8 @@ class H(BaseHTTPRequestHandler):
         tell(); self.send(200, {"ok": "Picture saved" if b else "Picture removed"})
     def do_POST(self):
         # The custom header stops other websites from pressing your buttons.
-        if not self.ok_host() or self.headers.get("X-Naija") != "1": return self.send(403, {"error": "local only"})
+        if not self.gate(): return
+        if self.headers.get("X-Naija") != "1": self.close_connection = True; return self.send(403, {"error": "local only"})
         if self.path.startswith("/api/upload/"): return self.upload(self.path[12:])
         if self.path.startswith("/api/pictures/add"):
             n = int(self.headers.get("Content-Length", 0))
@@ -904,6 +1003,11 @@ class H(BaseHTTPRequestHandler):
                 with lock: conf.update(clean(d)); save()
                 tell(); return self.send(200, {"ok": "Saved"})
             if p == "/api/studio": return self.send(200, {"ok": studio(d)})
+            if p == "/api/people": return self.send(200, {"ok": people(d)})
+            if p == "/api/remote":
+                r = phones(d)
+                if d.get("cmd") in ("off", "remove"): tell()      # wakes open phone pages, so a removed device is dropped now
+                return self.send(200, {"ok": r})
             if p == "/api/music": return self.send(200, {"ok": music(d)})
             if p == "/api/music/now":
                 playing.update(title=str(d.get("title", ""))[:200], at=d.get("at", 0), length=d.get("length", 0))
@@ -1046,4 +1150,7 @@ if __name__ == "__main__":
             if wait == 39: raise
             time.sleep(.5)
     s.daemon_threads = True
+    if conf["remote"]["on"]:
+        try: remote.start(H)
+        except ValueError as e: print("phone control:", e, flush=True)
     print(f"Naija Stream on http://127.0.0.1:{design.PORT}", flush=True); s.serve_forever()

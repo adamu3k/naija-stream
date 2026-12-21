@@ -2,6 +2,7 @@
 const Q=new URLSearchParams(location.search);
 const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e};
 let S=null; const subs=[];
+const AWAY=!['127.0.0.1','localhost'].includes(location.hostname);if(AWAY)document.body?.classList.add('away');      // opened on a phone or tablet
 function onState(f){subs.push(f);if(S)f(S)}
 const ALSO=document.currentScript?.dataset.also||'';      // extra news this page wants
 const evs=[]; function onEvent(f){evs.push(f)}
@@ -9,7 +10,7 @@ const evs=[]; function onEvent(f){evs.push(f)}
   const es=new WebSocket(`ws://${location.host}/api/events${ALSO?'?also='+ALSO:''}`);
   es.onmessage=m=>{const d=JSON.parse(m.data);
     if(d.type==='state'){if(S&&d.state.version&&S.version&&d.state.version!==S.version)return location.reload();S=d.state;subs.forEach(f=>f(S))} else evs.forEach(f=>f(d))};      // the app was updated: load the new page
-  es.onclose=()=>setTimeout(connect,2000);
+  es.onclose=()=>{if(AWAY)fetch('/base.css').then(r=>{if(r.status===401)location.href='/'}).catch(()=>{});setTimeout(connect,2000)};      // a removed phone goes back to the code page
 })();
 // Adire cloth tile: four resist-dye motifs, drawn as one repeating SVG.
 function adire(line,op){

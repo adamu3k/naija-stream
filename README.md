@@ -83,6 +83,16 @@ Up to 6 cameras. Press **Add camera 3** (and so on) in Stream control or in the 
 - **Network camera**: paste its rtsp://, srt:// or http:// link.
 - **NDI**: install DistroAV from https://distroav.org and the NDI Runtime it asks for, then restart OBS. NDI has its own licence, so it is not included.
 
+## Phone and tablet
+Control everything from a phone, tablet or another computer on the same network. In Stream control, **Phone and tablet**, press **Turn on** (on Windows choose Yes once, so the firewall lets your network in). Then scan the QR code, or type the address and the 6-digit code. The phone opens Bible, songs, names, music, sound and cameras, with Go live and links to Stream control and Graphics.
+- Only devices you connect can control the app. Remove a device, make a new code or turn it off in the same place. Keep the code private.
+- The connection is not encrypted, so use your own Wi-Fi, not a public or guest one. It does not work over the internet.
+- On Linux with the ufw firewall, allow it once: `sudo ufw allow from 192.168.0.0/16 to any port 7789 proto tcp`.
+- Some routers keep Wi-Fi devices apart ("AP isolation" or a guest network). If the page does not open, use the main Wi-Fi.
+
+## Names of the people on screen
+Open **Names** in the dock or on your phone. Press a name to show it, press **Edit** to change it (a name that is on screen changes at once), or choose two people and press **Show both names** for one name on each side. The Two People scene uses the same two names.
+
 ## vMix
 Windows only. Open **vMix** at the top of the control panel.
 1. In vMix: Settings, Web Controller, tick Enabled. The page connects by itself.
@@ -149,5 +159,5 @@ It also understands `john three sixteen`, misspelt books, `John 3:16,18` and `Ro
 - Stream keys are stored by OBS, never in this folder's code. `backups` can contain them: do not share that folder.
 
 ## For developers
-`python3 tests/test_heard.py` checks verse finding. `python3 tests/test_church.py` checks Bible and lyrics files, churches and vMix (simulated). `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
+`python3 tests/test_heard.py` checks verse finding. `python3 tests/test_church.py` checks Bible and lyrics files, churches and vMix (simulated). `python3 tests/test_remote.py` checks phone control and names. `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
 Other people's work is listed in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -7,10 +7,11 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 80px;display:grid;grid-tem
 .scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}.scenes button{text-align:left}
 ul{list-style:none;padding:0}li{padding:9px 0;border-top:1px solid #2B3268;display:flex;justify-content:space-between;gap:12px}.no{color:#FFC466}.yes{color:#5FE0A0}.checks b{display:block}.checks p{margin:3px 0 0;opacity:.8}.checks span{white-space:nowrap}p+*,.row+p{margin-top:12px}
 .obsonly[hidden]{display:none}iframe{border:0;width:1920px;height:1080px;transform-origin:0 0;position:absolute}#pv{position:relative;overflow:hidden;aspect-ratio:16/9;background:#3a4a44}
-.cam{display:grid;gap:12px;margin-bottom:20px}.cam .how{background:var(--ink2);border-radius:6px;padding:12px 14px;display:grid;gap:8px}.cam code{font-size:17px;color:var(--cloth);overflow-wrap:anywhere;user-select:all}.s{display:grid;grid-template-columns:130px minmax(180px,1.4fr) minmax(150px,1fr) minmax(120px,1fr) 110px auto;gap:14px;align-items:end;padding:14px 0;border-top:1px solid #2B3268}.s b{font-size:18px;align-self:center}.lv{height:8px;background:var(--ink2);border-radius:4px;overflow:hidden;grid-column:1/-1}.lv i{display:block;height:100%;width:0;background:#12B76A;transition:width .15s}input[type=range]{width:100%;accent-color:#12B76A;height:42px}@media(max-width:1000px){.s{grid-template-columns:1fr 1fr}.s b{grid-column:1/-1}}</style>
+.ph{display:flex;flex-wrap:wrap;gap:28px;align-items:center}.ph .qr{border-radius:10px;overflow:hidden;flex:none}.ph>div:last-child{display:grid;gap:8px;flex:1;min-width:260px}.ph code{font-size:22px;color:var(--cloth);user-select:all}.ph code.big{font-size:38px;font-weight:800;letter-spacing:.08em}.cam{display:grid;gap:12px;margin-bottom:20px}.cam .how{background:var(--ink2);border-radius:6px;padding:12px 14px;display:grid;gap:8px}.cam code{font-size:17px;color:var(--cloth);overflow-wrap:anywhere;user-select:all}.s{display:grid;grid-template-columns:130px minmax(180px,1.4fr) minmax(150px,1fr) minmax(120px,1fr) 110px auto;gap:14px;align-items:end;padding:14px 0;border-top:1px solid #2B3268}.s b{font-size:18px;align-self:center}.lv{height:8px;background:var(--ink2);border-radius:4px;overflow:hidden;grid-column:1/-1}.lv i{display:block;height:100%;width:0;background:#12B76A;transition:width .15s}input[type=range]{width:100%;accent-color:#12B76A;height:42px}@media(max-width:1000px){.s{grid-template-columns:1fr 1fr}.s b{grid-column:1/-1}}</style>
 <header><h1>Naija Stream</h1><a href="/panel" aria-current="page">Stream control</a><a href="/studio">Graphics</a><a href="/dock" id="dk">Bible, songs and music</a><a href="/vmix">vMix</a><span class="sp" id="st">Checking OBS…</span><button id="obsfix" hidden>Fix OBS connection</button><button id="mic">Mute mic</button><button id="rec">Record only</button><button id="live" disabled>Go live</button></header>
 <main>
 <section class="wide" id="mix"><h2>I stream with</h2><div class="row"><button data-m="obs">OBS</button><button data-m="vmix">vMix</button><span id="mixn"></span></div></section>
+<section class="wide" id="phone"><h2>Phone and tablet</h2><p>Control everything from your phone, tablet or another computer on the same Wi-Fi or network.</p><div id="rm"></div></section>
 <section class="wide" id="upd"><h2>Updates</h2><div class="row"><button id="uc">Check for updates</button><button id="ua" class="go" hidden>Update now</button><span id="uv"></span></div><ul id="ul" class="checks"></ul><p>Updates come from GitHub. Your settings, pictures, music, songs and recordings stay as they are, and a copy of the old version is kept in the backups folder.</p></section>
 <section class="wide" id="txt"><h2>Text on screen: size and font</h2><p>Make verses, lyrics, names and giving bigger or smaller, and choose fonts, including fonts installed on this PC.</p><div id="txtc"></div></section>
 <section class="wide obsonly"><h2>Pick your game, or Church Service</h2><div class="games" id="games"></div></section>
@@ -31,7 +32,7 @@ ul{list-style:none;padding:0}li{padding:9px 0;border-top:1px solid #2B3268;displ
 <section><h2>Followers and alerts</h2><p>Twitch chat, subs and raids work once your Twitch name is filled in. For new followers and YouTube subscribers, paste your Streamlabs or StreamElements alert box link.</p><div class="f"><label>Alert box link<input type="password" data-k="alerts_url" placeholder="https://"></label><label>Chat box link (optional)<input type="password" data-k="chat_url" placeholder="https://"></label></div><p>For YouTube chat, paste the link of your live video in the chat box field. Change it for each new stream.</p><div class="f" id="goals"></div></section>
 <section class="wide"><h2>Words on screen</h2><div class="f" id="words"></div></section>
 </main><div id="msg" role="status"></div>
-<script src="/common.js"></script><script>
+<script src="/qrcode.js"></script><script src="/common.js"></script><script>
 const $=i=>document.getElementById(i);let C,O={},G='variety',mt;
 const say=(t,bad)=>{$('msg').textContent=t;$('msg').className=bad?'bad':'';clearTimeout(mt);mt=setTimeout(()=>$('msg').textContent='',bad?8000:3000)};
 const act=async(a,b)=>{const r=await post('/api/do/'+a,b);say(r.ok||r.error,!!r.error);poll()};
@@ -95,6 +96,18 @@ $('hf').onclick=()=>hrun($('hf'),{cmd:'fix'},'Fixing… choose Yes if Windows as
 $('hq').onchange=e=>hrun($('hc'),{cmd:'quality',name:e.target.value},'Changing quality…');
 $('tt').onclick=async()=>{const r=await post('/api/health',{cmd:'tiktok',on:true});say(r.ok||r.error,!!r.error)};
 fetch('/api/health').then(r=>r.json()).then(health).catch(()=>{});
+// ---- phone and tablet ----
+if(AWAY)$('phone').hidden=$('upd').hidden=true;else{let rk='',net=0;const rdo=async(b,wait)=>{if(wait)say(wait);const r=await post('/api/remote',b).catch(()=>({error:'The stream app is not running'}));say(r.ok||r.error,!!r.error);rm()};
+  const b=(t,f,c)=>{const x=el('button',c||'',t);x.onclick=f;return x},row=(...c)=>{const d=el('div','row');d.append(...c);return d};
+  const rm=async()=>{const r=await fetch('/api/remote').then(r=>r.json()).catch(()=>null);if(!r)return;const k=JSON.stringify([r,net]);if(k===rk||document.activeElement.tagName==='SELECT'&&$('rm').contains(document.activeElement))return;rk=k;
+    if(!r.on)return $('rm').replaceChildren(row(b('Turn on',()=>rdo({cmd:'on'},r.linux?'':'Choose Yes if Windows asks'),'go')));
+    const w=el('div','ph'),t=el('div'),L=r.links[Math.min(net,r.links.length-1)];
+    if(!L)t.append(el('p','no','This PC is not on a network yet. Connect it to your Wi-Fi or router.'));else{w.append(qr(L.scan,220));t.append(el('b','','Scan with the phone camera'),el('p','','It opens in the browser, already connected. Keep this code private: whoever scans it can control your stream.'),el('b','','Or type this address in the browser, then the code'),el('code','',L.url),el('code','big',r.code.replace(/(...)/,'$1 ')));
+      if(r.links.length>1){const s=pick(r.links.map((x,i)=>[i,x.url]),Math.min(net,r.links.length-1));s.onchange=()=>{net=+s.value;s.blur();rm()};t.append(lab('Not opening? Try another address of this PC',s))}}
+    if(r.linux)t.append(el('p','',`With the ufw firewall, allow it once: sudo ufw allow from 192.168.0.0/16 to any port ${r.port} proto tcp`));
+    w.append(t);const u=el('ul');u.append(...r.devices.map(d=>{const l=el('li'),x=el('div');x.append(el('b','',d.name),' ',el('span',d.now?'yes':'',d.now?'Connected now':'Added '+new Date(d.added*1000).toLocaleDateString()));l.append(x,b('Remove',()=>rdo({cmd:'remove',id:d.id})));return l}));
+    $('rm').replaceChildren(w,el('h3','','Connected devices'),r.devices.length?u:el('p','','None yet.'),row(b('New code',()=>rdo({cmd:'new'})),b('Turn off',()=>rdo({cmd:'off'}))))};
+  rm();setInterval(()=>{if(!document.hidden)rm()},3000)}
 // ---- updates ----
 async function upd(r){$('uc').disabled=false;$('uc').textContent='Check for updates';if(r.error){$('uv').textContent=r.error;return}
   $('uv').textContent=r.uptodate?`You have the newest version (${r.current}).`:r.current?`Your version: ${r.current} (${r.date}). Newest: ${r.latest}.`:`Newest version: ${r.latest}. Your version is not known yet; updating once fixes that.`;$('ua').hidden=r.uptodate;
@@ -104,7 +117,7 @@ $('ua').onclick=async()=>{$('ua').disabled=true;$('ua').textContent='Updating…
   if(r.restart){$('uv').textContent='Restarting Naija Stream…';const back=async()=>{if(await fetch('/base.css',{cache:'no-store'}).then(x=>x.ok).catch(()=>false))location.reload();else setTimeout(back,1000)};setTimeout(back,3000)}};
 $('obsfix').onclick=async()=>{const r=await post('/api/obs/fix');say(r.ok||r.error,!!r.error)};
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=async()=>{if(O.live)return say('End the stream before you change',true);const r=await post('/api/settings',{mixer:b.dataset.m});if(C)C.mixer=b.dataset.m;say(r.error||(b.dataset.m==='vmix'?'The buttons now work vMix':'The buttons now work OBS'),!!r.error);poll()});
-$('dk').onclick=e=>{e.preventDefault();window.open('/dock','naijadock','popup,width=430,height=960')};
+if(!AWAY)$('dk').onclick=e=>{e.preventDefault();window.open('/dock','naijadock','popup,width=430,height=960')};
 $('acc').oninput=e=>{C.accents[G]=e.target.value;store()};
 $('live').onclick=()=>act(O.live?'stop':'golive');$('rec').onclick=()=>act('record');$('mic').onclick=()=>act('mic');$('win').onclick=()=>act('window');
 $('cap').onchange=e=>act('capture',{id:e.target.value});
