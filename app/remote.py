@@ -1,5 +1,5 @@
 """Phone and tablet control. A second door, on the home network only, that opens just for devices you connected with the QR code or the 6-digit code."""
-import hashlib, hmac, ipaddress, os, secrets, socket, subprocess, threading, time
+import hashlib, hmac, ipaddress, os, secrets, socket, socketserver, subprocess, threading, time
 from http.server import ThreadingHTTPServer
 import av, design
 PORT = design.PORT + 1; RULE = "Naija Stream phone control"; COOKIE = "naija_device"; VIEW = "naija_screen"      # VIEW: a screen that may only look, never press
@@ -33,7 +33,10 @@ def start(handler):
     global door
     with lock:
         if door: return
-        class Door(ThreadingHTTPServer): remote = True; daemon_threads = True; allow_reuse_address = os.name != "nt"; request_queue_size = 64
+        class Door(ThreadingHTTPServer):
+            remote = True; daemon_threads = True; allow_reuse_address = os.name != "nt"; request_queue_size = 64
+            def server_bind(self):      # skips looking up this computer's full name, which can hang for a long time on a Mac
+                socketserver.TCPServer.server_bind(self); self.server_name, self.server_port = "naija-stream", self.server_address[1]
         try: door = Door((BIND, PORT), handler)
         except OSError as e: raise ValueError(f"Port {PORT} is used by another program: {e}")
         threading.Thread(target=door.serve_forever, daemon=True).start()
