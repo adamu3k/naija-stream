@@ -5,15 +5,20 @@ import av, design
 PORT = design.PORT + 1; RULE = "Naija Stream phone control"; COOKIE = "naija_device"; VIEW = "naija_screen"      # VIEW: a screen that may only look, never press
 BIND = "0.0.0.0"
 new = lambda: dict(on=False, key=secrets.token_urlsafe(18), code=f"{secrets.randbelow(10**6):06d}", devices=[], view=secrets.token_urlsafe(18))
-seen = {}; wrong = []; door = None; lock = threading.RLock()
+seen = {}; wrong = []; door = None; names = None; lock = threading.RLock()
 digest = lambda t: hashlib.sha256(t.encode()).hexdigest()
 
 def addresses():
     """This computer's addresses on the home network, the most likely one first. A VPN address usually comes last."""
-    out = []
-    try: out = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
-    except OSError: pass
-    out.append(av.address())
+    global names
+    if names is None:      # looking up this computer's own name can hang for seconds on a Mac, so it runs once, on the side, and the answer is kept
+        names = []
+        def look():
+            global names
+            try: names = [a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+            except OSError: pass
+        t = threading.Thread(target=look, daemon=True); t.start(); t.join(1.5)
+    out = list(names) + [av.address()]
     good = [a for a in dict.fromkeys(out) if a and (i := ipaddress.ip_address(a)).is_private and not i.is_loopback and not i.is_link_local]
     return sorted(good, key=lambda a: 0 if a.startswith("192.168.") else 1 if a.startswith("10.") else 2)
 def firewall():

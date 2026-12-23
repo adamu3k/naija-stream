@@ -53,8 +53,10 @@ DEFAULT["studio"] = dict(
   pics=dict(fit="overlay", secs=8, sort="new"),
   text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, notes=100, quote=100, announce=100, card=100, ticker=100, clock=100, screen=100, stage=100, font="", head=""),      # text size in percent, and fonts
   clock=dict(pos="tl", style="glass", secs=False, h24=False, date=False),      # the clock on the stream
+  media=dict(kind="picture", file="", layout="pip", pos="br", size=34, caption="", loop=True, sound=False, end="stay"),      # a picture or video: picture-in-picture, small lower third or full screen
+  deck=dict(deck="", i=0, fit="full", pos="br", size=40),      # slides: pictures or PDF pages
   # The second screens. Room: only the Bible and songs, for a projector or TV. Stage: for the preacher, with the time.
-  screen=dict(follow=True, verse=True, lyrics=True, notes=False, quote=False, announce=False, card=False, bg="dark", ref="top", caps=False, clock="off",
+  screen=dict(follow=True, verse=True, lyrics=True, notes=False, quote=False, announce=False, card=False, deck=True, media=False, bg="dark", ref="top", caps=False, clock="off",
     stage_clock="top", secs=False, h24=False, next=True, mins=30, other="", other_kind="web"))
 SECRET = ("alerts_url", "chat_url", "devices", "youtube_key", "vmix", "remote")
 def app_version():
@@ -77,7 +79,7 @@ def load():
     t = s["studio"].get("text")
     if isinstance(t, dict) and "notes" not in t:      # "Notes, quotes and the rest" became one size for each
         for k in ("notes", "quote", "announce", "card"): t[k] = t.get("other", 100)
-    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker", "verse", "giving", "text", "clock", "screen"):      # new settings inside older saved ones
+    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker", "verse", "giving", "text", "clock", "screen", "media", "deck"):      # new settings inside older saved ones
         if isinstance(s["studio"].get(part), dict):
             for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
     for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
@@ -87,10 +89,34 @@ def load():
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
-live = dict(on={}, last="verse", screen=dict(item=None, black=False, msg="", timer=dict(run=False, end=0, left=1800)))
+live = dict(on={}, last="verse", screen=dict(item=None, empty=False, black=False, msg="", timer=dict(run=False, end=0, left=1800)))
 MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce", "card"); hide_timer = None
 KEEP = ("brand", "clock")      # stays on when you clear the screen
-ROOM = ("verse", "lyrics", "notes", "quote", "announce", "card")      # what the second screens can show
+ROOM = ("verse", "lyrics", "notes", "quote", "announce", "card", "deck", "media")      # what the second screens can show
+VIDS = os.path.join(MEDIA, "videos"); VID_EXT = (".mp4", ".webm", ".mov", ".m4v"); DECKS = os.path.join(MEDIA, "slides")
+VTYPES = dict(mp4="video/mp4", m4v="video/mp4", mov="video/quicktime", webm="video/webm")
+def safe_file(n, exts, default):
+    n = re.sub(r"[^\w .,'&()\-]", "", os.path.basename(str(n).replace("\\", "/"))).strip(" .")[:90]
+    base, ext = os.path.splitext(n)
+    return (base or default) + (ext.lower() if ext.lower() in exts else exts[0])
+def videos():
+    try: return [dict(name=f, size=os.path.getsize(os.path.join(VIDS, f))) for f in sorted((f for f in os.listdir(VIDS) if f.lower().endswith(VID_EXT)), key=lambda f: -os.path.getmtime(os.path.join(VIDS, f)))]
+    except OSError: return []
+def deck_name(n): return re.sub(r"[^\w .,'&()\-]", "", str(n)).strip(" .")[:60] or "Slides"
+def deck_pages(d):
+    p = os.path.join(DECKS, deck_name(d))
+    try: return sorted(f for f in os.listdir(p) if f.lower().endswith(PICS))
+    except OSError: return []
+def decks():
+    try: names = sorted((d for d in os.listdir(DECKS) if os.path.isdir(os.path.join(DECKS, d))), key=lambda d: -os.path.getmtime(os.path.join(DECKS, d)))
+    except OSError: names = []
+    return [dict(name=d, pages=deck_pages(d)) for d in names]
+def media_ok(d):
+    """A picture or video graphic: only files that are in your library."""
+    if not isinstance(d, dict) or d.get("kind") not in ("picture", "video"): raise ValueError("Choose a picture or a video")
+    f = os.path.basename(str(d.get("file", "")))
+    if not f or not os.path.isfile(os.path.join(LIB if d["kind"] == "picture" else VIDS, f)): raise ValueError("Choose a picture or a video first")
+    return {**{k: d[k] for k in ("layout", "pos", "size", "caption", "loop", "sound", "end", "n") if k in d}, "kind": d["kind"], "file": f}
 LIB = os.path.join(MEDIA, "lib"); PICS = (".png", ".jpg", ".jpeg", ".webp")
 KINDS = ("logo", "logo2", "bg", "flyer", "speaker", "qr")
 FONTS = os.path.join(ROOT, "fonts"); FONT_EXT = (".ttf", ".otf", ".woff", ".woff2")
@@ -175,21 +201,23 @@ def studio(d):
     with lock:
         if hide_timer and (cmd != "show" or e != "ticker"): hide_timer.cancel(); hide_timer = None
         if cmd == "show":
-            if e not in MAIN + ("ticker", "brand", "picture", "clock"): raise ValueError("Unknown graphic")
+            if e not in MAIN + ("ticker", "brand", "picture", "clock", "media", "deck"): raise ValueError("Unknown graphic")
             quick = e == "lyrics" and isinstance(d.get("data"), dict) and d["data"].get("quick")      # words typed just now, not a saved song
             data = song_slide() if e == "lyrics" and not quick else d.get("data")
             if quick: data = dict(text=str(data.get("text", ""))[:3000], style=str(data.get("style") or conf["studio"]["song"]["style"]), quick=True)
+            if e == "media": data = media_ok(data)
             if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
             if e == "picture": slideshow(None); data = {**live["on"].get("picture", {}), **{k: v for k, v in data.items() if k in ("h", "v")}}      # a wide and a tall picture can be up together
             if e in MAIN:
                 for k in MAIN: live["on"].pop(k, None)
             live["on"][e] = data
-            if e in ROOM and conf["studio"]["screen"]["follow"]: live["screen"]["item"] = None      # the room screen follows the stream again
+            if e in ROOM and conf["studio"]["screen"]["follow"]: live["screen"].update(item=None, empty=False)      # the room screen follows the stream again
             if e in ("lyrics", "verse", "notes"): live["last"] = e
             secs = int(d.get("secs") or 0)
             if e == "lower" and secs > 0:
                 hide_timer = threading.Timer(min(secs, 600), lambda: studio(dict(cmd="hide", el="lower"))); hide_timer.daemon = True; hide_timer.start()
         elif cmd == "hide":
+            if e == "media" and d.get("n") and live["on"].get("media", {}).get("n") != d["n"]: return "Done"      # a video that ended, but another one is up now
             if e == "picture": slideshow(None)
             if e == "picture" and d.get("side") in ("h", "v") and "picture" in live["on"]:
                 live["on"]["picture"].pop(d["side"], None)
@@ -216,9 +244,12 @@ def screen(d):
             if e not in ROOM: raise ValueError("Unknown graphic")
             data = d.get("data")
             if e == "lyrics" and not (isinstance(data, dict) and data.get("quick")): data = {**song_slide(), "song": True}
+            if e == "deck": return deck(dict(cmd="show", to="screen", **{k: v for k, v in (data or {}).items() if k in ("deck", "i")}))
             if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
-            L.update(item=dict(el=e, data=data), black=False); msg = "On the second screen only"
-        elif c == "hide": L["item"] = None; msg = "The screen follows the stream" if conf["studio"]["screen"]["follow"] else "Screen cleared"
+            if e == "media": data = media_ok(data)
+            L.update(item=dict(el=e, data=data), black=False, empty=False); msg = "On the second screen only"
+        elif c == "hide": L.update(item=None, empty=False); msg = "The screen follows the stream" if conf["studio"]["screen"]["follow"] else "Screen cleared"
+        elif c == "clear": L.update(item=None, empty=True); msg = "Second screen cleared. It shows the next thing you put up."
         elif c == "black": L["black"] = bool(d.get("on")); msg = "Room screen is black" if L["black"] else "Room screen is back"
         elif c == "msg": L["msg"] = re.sub(r"\s+", " ", str(d.get("text", ""))).strip()[:300]; msg = "Message on the stage screen" if L["msg"] else "Message removed"
         elif c == "timer":
@@ -235,6 +266,29 @@ def screen(d):
             else: raise ValueError("Unknown command")
         else: raise ValueError("Unknown command")
     tell(); return msg
+def deck(d):
+    """Slides: show a page, the next or the one before, on the stream or the second screen only."""
+    c = d.get("cmd")
+    with lock:
+        g = conf["studio"]["deck"]
+        if c == "remove":
+            n = deck_name(d.get("deck", "")); p = os.path.join(DECKS, n)
+            if os.path.isdir(p) and os.path.dirname(os.path.realpath(p)) == os.path.realpath(DECKS): shutil.rmtree(p)
+            if g["deck"] == n: g.update(deck="", i=0)
+            if live["on"].get("deck", {}).get("deck") == n: live["on"].pop("deck")
+            save(); tell(); return "Slides removed"
+        if c not in ("show", "step"): raise ValueError("Unknown command")
+        name = deck_name(d.get("deck") or g["deck"]); pages = deck_pages(name)
+        if not pages: raise ValueError("Add slides first: a PDF or pictures")
+        i = g["i"] + (1 if int(d.get("by", 1)) > 0 else -1) if c == "step" else int(d.get("i", 0))
+        if c == "step" and name != g["deck"]: i = 0
+        if not 0 <= i < len(pages): raise ValueError("That is the last slide" if i >= len(pages) else "That is the first slide")
+        g.update(deck=name, i=i); save()
+        data = dict(deck=name, file=pages[i], i=i, n=len(pages), fit=g["fit"], pos=g["pos"], size=g["size"], next=pages[i + 1] if i + 1 < len(pages) else "")
+    if d.get("to") == "screen":
+        with lock: live["screen"].update(item=dict(el="deck", data=data), black=False, empty=False)
+        tell(); return f"Slide {i + 1} of {len(pages)} on the second screen"
+    studio(dict(cmd="show", el="deck", data=data)); return f"Slide {i + 1} of {len(pages)}"
 def people(d):
     """The names of the people on screen: change them, show one name, or two side by side. A name that is on screen changes at once."""
     cmd = d.get("cmd"); msg = None
@@ -371,7 +425,7 @@ def public(full=False):
     s = {k: v for k, v in conf.items() if k not in SECRET}
     if not full:      # overlays need the words of the current song only
         st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
-    s.update(version=VERSION, mixscene=MIX["scene"], churches=churches.every() if full else [], fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media(), now=time.time())
+    s.update(version=VERSION, mixscene=MIX["scene"], churches=churches.every() if full else [], decks=decks() if full else [], videos=videos() if full else [], fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media(), now=time.time())
     return s
 def push(ev, topic=None):
     with lock:
@@ -907,7 +961,7 @@ def clean(new):
         else: out[k] = v
     return out
 
-TYPES = dict(md="text/markdown; charset=utf-8", html="text/html; charset=utf-8", css="text/css", js="text/javascript", ttf="font/ttf", svg="image/svg+xml", png="image/png", jpg="image/jpeg", webp="image/webp", mp3="audio/mpeg", m4a="audio/mp4", aac="audio/aac", ogg="audio/ogg", opus="audio/ogg", flac="audio/flac", wav="audio/wav", webm="audio/webm")
+TYPES = dict(mjs="text/javascript", md="text/markdown; charset=utf-8", html="text/html; charset=utf-8", css="text/css", js="text/javascript", ttf="font/ttf", svg="image/svg+xml", png="image/png", jpg="image/jpeg", webp="image/webp", mp3="audio/mpeg", m4a="audio/mp4", aac="audio/aac", ogg="audio/ogg", opus="audio/ogg", flac="audio/flac", wav="audio/wav", webm="audio/webm")
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
@@ -948,7 +1002,7 @@ class H(BaseHTTPRequestHandler):
             a = (unquote(p[3:]).split("/") + [""])[:2]
             if not remote.viewer(R, key=a[0]): return no(401, remote.PAGE, html)
             return no(302, b"", extra=[("Location", "/screen?for=" + ("stage" if a[1] == "stage" else "room")), ("Set-Cookie", f"{remote.VIEW}={a[0]}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")])
-        if not dev and get and remote.viewer(R, self.headers.get("Cookie")) and (p in ("/screen", "/api/events", "/base.css", "/common.js") or p.startswith(("/media/", "/pic/", "/myfonts/", "/fonts/"))):
+        if not dev and get and remote.viewer(R, self.headers.get("Cookie")) and (p in ("/screen", "/api/events", "/base.css", "/common.js") or p.startswith(("/media/", "/pic/", "/myfonts/", "/fonts/", "/vid/", "/deck/"))):
             self.viewer = True; return True
         if not dev: return no(401, remote.PAGE, html) if get and p in ("/", "/dock", "/panel", "/studio", "/vmix", "/screen") else no(401, {"error": "This device is not connected. Scan the code on the streaming PC."})
         if p.startswith("/api/remote") or p == "/api/update" and not get: return no(403, {"error": "Do this on the streaming PC itself"})
@@ -1008,6 +1062,15 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/music": return self.send(200, dict(music=conf["music"], files=av.songs(), now=playing, folder=av.MUSIC))
         if p.startswith("/music/"): return self.song(av.music_path(unquote(p[7:])))
         if p == "/api/pictures": return self.send(200, dict(pictures=pictures(), cut=cut.state()))
+        if p == "/api/videos": return self.send(200, dict(videos=videos(), folder=VIDS))
+        if p == "/api/decks": return self.send(200, dict(decks=decks()))
+        if p.startswith("/vid/"):
+            f = os.path.join(VIDS, os.path.basename(unquote(p[5:])))
+            return self.song(f if os.path.isfile(f) and f.lower().endswith(VID_EXT) else None, VTYPES)
+        if p.startswith("/deck/"):
+            a = [unquote(x) for x in p[6:].split("/")]; f = os.path.join(DECKS, deck_name(a[0]), os.path.basename(a[-1]))
+            if len(a) == 2 and os.path.isfile(f) and f.lower().endswith(PICS): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1].lower(), "image/png"), extra=[("Cache-Control", "max-age=3600")])
+            return self.send(404, {"error": "not found"})
         if p.startswith("/pic/"):
             f = os.path.join(LIB, os.path.basename(unquote(p[5:])))
             if os.path.isfile(f) and f.lower().endswith(PICS): return self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1].lower(), "image/png"), extra=[("Cache-Control", "max-age=3600")])
@@ -1025,14 +1088,14 @@ class H(BaseHTTPRequestHandler):
         f = os.path.realpath(os.path.join(WEB, name))
         if not f.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(f): return self.send(404, {"error": "not found"})
         self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
-    def song(self, f):
-        """Music files, in parts, so a long file starts at once and can be skipped."""
+    def song(self, f, types=TYPES):
+        """Music and video files, in parts, so a long file starts at once and can be skipped."""
         if not f: return self.send(404, {"error": "not found"})
         size = os.path.getsize(f); a, b = 0, size - 1; m = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
         if m and (m[1] or m[2]):
             a = int(m[1]) if m[1] else max(0, size - int(m[2])); b = min(int(m[2]), size - 1) if m[1] and m[2] else size - 1
             if a > b: return self.send(416, b"", extra=[("Content-Range", f"bytes */{size}")])
-        self.send_response(206 if m else 200); self.send_header("Content-Type", TYPES.get(f.rsplit(".", 1)[-1].lower(), "audio/mpeg")); self.send_header("Content-Length", str(b - a + 1))
+        self.send_response(206 if m else 200); self.send_header("Content-Type", types.get(f.rsplit(".", 1)[-1].lower(), "audio/mpeg")); self.send_header("Content-Length", str(b - a + 1))
         self.send_header("Accept-Ranges", "bytes"); self.send_header("Cache-Control", "no-store")
         if m: self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
         self.end_headers(); left = b - a + 1
@@ -1128,6 +1191,28 @@ class H(BaseHTTPRequestHandler):
             try: t, x = lyrics.read(name, self.rfile.read(n))
             except Exception as e: return self.send(400, {"error": f"{name}: " + (str(e) if isinstance(e, ValueError) else "this file could not be read")[:200]})
             return self.send(200, add_lyrics(t, x))
+        if self.path.startswith("/api/videos/add"):
+            n = int(self.headers.get("Content-Length", 0)); name = safe_file(parse_qs(urlparse(self.path).query).get("name", ["video"])[0], VID_EXT, "video")
+            if not 0 < n < 4_000_000_000: self.close_connection = True; return self.send(413, {"error": "Use a video under 4 GB"})
+            os.makedirs(VIDS, exist_ok=True); dest = os.path.join(VIDS, name); part = dest + ".part"
+            with open(part, "wb") as f:
+                while n and (b := self.rfile.read(min(n, 1 << 18))): f.write(b); n -= len(b)
+            if n: os.remove(part); return
+            os.replace(part, dest); tell(); return self.send(200, {"ok": name + " added", "name": name})
+        if self.path.startswith("/api/decks/add"):      # one page of slides: a picture, or a PDF page made into a picture in the browser
+            n = int(self.headers.get("Content-Length", 0)); q = parse_qs(urlparse(self.path).query)
+            if not 0 < n < 30_000_000: self.close_connection = True; return self.send(413, {"error": "Use pictures under 30 MB"})
+            b = self.rfile.read(n); ext = ".png" if b[:8] == b"\x89PNG\r\n\x1a\n" else ".jpg" if b[:3] == b"\xff\xd8\xff" else ".webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else None
+            if not ext: return self.send(400, {"error": "Slides must be PNG, JPG or WebP pictures, or a PDF"})
+            name = deck_name(q.get("deck", ["Slides"])[0]); p = os.path.join(DECKS, name)
+            try: page = max(1, min(999, int(q.get("page", ["1"])[0])))
+            except ValueError: page = 1
+            if q.get("new", [""])[0] == "1" and os.path.isdir(p): shutil.rmtree(p)
+            os.makedirs(p, exist_ok=True)
+            for old in glob.glob(os.path.join(p, f"{page:03d}.*")): os.remove(old)
+            with open(os.path.join(p, f"{page:03d}{ext}"), "wb") as f: f.write(b)
+            if q.get("last", [""])[0] == "1": tell()
+            return self.send(200, {"ok": f"Page {page} added", "deck": name})
         if self.path.startswith("/api/music/add"):
             try: return self.add_song()
             except ValueError as e: self.close_connection = True; return self.send(400, {"error": str(e)})
@@ -1192,6 +1277,12 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/screen": return self.send(200, {"ok": screen(d)})
             if p == "/api/screen/out": r = screen_out(d); STAT["at"] = 0; return self.send(200, {"ok": r})
             if p == "/api/vmix": r = vmix_do(d); STAT["at"] = 0; return self.send(200, {"ok": r})
+            if p == "/api/videos/remove":
+                f = os.path.join(VIDS, os.path.basename(str(d.get("name", ""))))
+                if live["on"].get("media", {}).get("file") == os.path.basename(f): studio(dict(cmd="hide", el="media"))
+                if os.path.isfile(f) and f.lower().endswith(VID_EXT): os.remove(f)
+                tell(); return self.send(200, {"ok": "Video removed"})
+            if p == "/api/deck": r = deck(d); return self.send(200, {"ok": r})
             if p == "/api/pictures/remove":
                 f = os.path.join(LIB, os.path.basename(str(d.get("name", ""))))
                 if os.path.isfile(f) and f.lower().endswith(PICS): os.remove(f)

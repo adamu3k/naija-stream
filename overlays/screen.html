@@ -6,6 +6,7 @@ body{--z:1;background:#000;color:#fff;cursor:default}body.idle{cursor:none}
 .bg-picture #bg{background:center/cover no-repeat var(--pic,none),#000}.bg-picture #bg::after{content:"";position:absolute;inset:0;background:#0009}
 .bg-clear{background:transparent}
 #box{position:fixed;inset:6vh 6vw;display:grid;place-items:center;text-align:center;overflow:hidden}#box .in{display:grid;gap:3.2vh;width:100%;justify-items:center}
+#box.pic{inset:0}.stage #box.pic{inset:15vh 2vw 14vh}#box.pic .in{width:100%;height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto}#box .media{width:100%;height:100%;object-fit:contain;display:block;min-height:0}#next img{height:9vh;border-radius:.6vh;border:.2vh solid #333}
 #box.out{animation:out .25s ease-in both}#box .in>*{animation:in .45s ease-out both}@keyframes in{from{opacity:0;transform:translateY(2vh)}}@keyframes out{to{opacity:0}}
 .still #box .in>*{animation:none}
 .ref{font-family:var(--hf,Urbanist),NotoSans,sans-serif;font-weight:800;color:var(--accent);font-size:calc(5vh*var(--z));letter-spacing:.01em}
@@ -38,16 +39,17 @@ body.black #box,body.black #clk{opacity:0}body.black #bg{opacity:0}
 <body><div id="bg"></div><div id="clk" hidden></div><div id="box"></div><div id="msg" hidden role="alert"></div>
 <div id="ui"><button id="fs">Full screen</button><select id="scr" hidden aria-label="Which screen"></select><button id="fs2" hidden>Full screen there</button><button id="sw"></button></div>
 <script src="/common.js"></script><script>
-const STAGE=Q.get('for')==='stage',$=i=>document.getElementById(i),box=$('box'),KINDS=['verse','lyrics','notes','quote','announce','card'];
+const STAGE=Q.get('for')==='stage',$=i=>document.getElementById(i),box=$('box'),KINDS=['verse','lyrics','notes','quote','announce','card','deck','media'];
 document.body.classList.toggle('stage',STAGE);if(window.obsstudio)document.body.classList.add('obs');document.title=STAGE?'Stage screen':'Room screen';
 let off=0,key='',T=null;
 // What the screens show: something sent to them only, or else what is on the stream now.
-function current(){const L=S.live.screen||{},sc=S.studio.screen||{};if(L.item)return L.item;if(!sc.follow)return null;
+function current(){const L=S.live.screen||{},sc=S.studio.screen||{};if(L.empty)return null;if(L.item)return L.item;if(!sc.follow)return null;
   for(const k of KINDS)if(S.live.on[k]&&(STAGE||sc[k]))return{el:k,data:S.live.on[k]};return null}
 const fit=(fits,set,from,min)=>{let s=from;set(s);while(s>min&&!fits()){s*=.94;set(s)}};
 const vh=n=>n*innerHeight/100;
 function draw(){const it=current(),sc=S.studio.screen||{},z=TS(STAGE?'stage':'screen'),k=JSON.stringify([it,z,sc.ref,sc.caps,STAGE,S.studio.text,innerWidth,innerHeight]);
   document.documentElement.style.setProperty('--z',z);document.body.classList.toggle('caps',!!sc.caps);if(k===key)return;key=k;box.replaceChildren();const w=el('div','in');box.append(w);
+  box.classList.toggle('pic',it?.el==='deck'||it?.el==='media');
   if(!it){if(STAGE)w.append(el('div','empty','Nothing on the screen now'));nextUp(null);return}
   const d=it.data||{},fits=()=>w.offsetHeight<=box.clientHeight+2&&w.scrollWidth<=w.clientWidth+2;
   if(it.el==='verse'){const r=el('div','ref',d.ref||'');if(d.version){const s=el('small','',d.version);r.append(s)}const p=el('div','txt',d.text||'');
@@ -57,13 +59,16 @@ function draw(){const it=current(),sc=S.studio.screen||{},z=TS(STAGE?'stage':'sc
   else if(it.el==='notes'){const h=el('div','ref',d.title||''),l=el('div','pts');(d.lines||'').split('\n').filter(x=>x.trim()).slice(0,8).forEach(x=>l.append(el('div','',x)));w.append(h,l);fit(fits,s=>l.style.fontSize=s+'px',vh(6.4)*z,vh(2.2))}
   else if(it.el==='quote'){const p=el('div','txt','\u201C'+(d.text||'')+'\u201D');w.append(p);if(d.by)w.append(el('div','by',d.by));fit(fits,s=>p.style.fontSize=s+'px',vh(7.4)*z,vh(2.4))}
   else if(it.el==='announce'){const h=el('div','word',d.title||'');w.append(h);if(d.when)w.append(el('div','when',d.when));if(d.text){const p=el('div','txt',d.text);p.style.fontSize=vh(4.4)*z+'px';w.append(p)}fit(fits,s=>h.style.fontSize=s+'px',vh(11)*z,vh(3))}
+  else if(it.el==='deck'||it.el==='media'){const e=encodeURIComponent,u=it.el==='deck'?`/deck/${e(d.deck)}/${e(d.file)}`:(d.kind==='video'?'/vid/':'/pic/')+e(d.file);
+    const m=d.kind==='video'?Object.assign(document.createElement('video'),{src:u,autoplay:true,muted:true,loop:!!d.loop,playsInline:true}):Object.assign(new Image(),{src:u,alt:''});m.className='media';w.append(m);if(d.kind==='video')m.play?.().catch(()=>{});if(it.el==='media'&&d.caption&&STAGE)w.append(el('div','by',d.caption))}
   else if(it.el==='card'){const wd=el('div','word',d.word||'');w.append(wd);if(d.band)w.append(el('div','by',d.band));fit(fits,s=>wd.style.fontSize=s+'px',vh(18)*z,vh(4))}
   nextUp(it)}
 // Stage: the next slide of the song, so the worship leader sees what comes.
 function nextUp(it){if(!STAGE)return;const n=$('next'),sc=S.studio.screen||{};let t='';
   if(it?.el==='lyrics'&&!it.data?.quick&&sc.next!==false){const g=S.studio.song||{},s=slidesOf(S.studio.songs?.[g.i]?.text);t=s[(g.slide||0)+1]||''}
-  n.hidden=!t;n.lastChild.textContent=t;
-  const now=$('top').querySelector('.now');now.replaceChildren();if(it){const d=it.data||{},w={verse:d.ref,lyrics:S.studio.songs?.[S.studio.song?.i]?.title,notes:d.title,quote:'Quote',announce:d.title,card:d.word}[it.el]||'';now.append(S.live.screen?.item?'On the screen only: ':'On the stream: ',el('b','',d.quick?'Typed words':w||''))}}
+  const img=it?.el==='deck'&&it.data?.next?Object.assign(new Image(),{src:`/deck/${encodeURIComponent(it.data.deck)}/${encodeURIComponent(it.data.next)}`,alt:''}):null;
+  n.hidden=!t&&!img;if(img)n.lastChild.replaceChildren(img);else n.lastChild.textContent=t;
+  const now=$('top').querySelector('.now');now.replaceChildren();if(it){const d=it.data||{},w={verse:d.ref,lyrics:S.studio.songs?.[S.studio.song?.i]?.title,notes:d.title,quote:'Quote',announce:d.title,card:d.word,deck:`${d.deck} (slide ${(d.i||0)+1} of ${d.n||1})`,media:d.caption||d.file}[it.el]||'';now.append(S.live.screen?.item?'On the screen only: ':'On the stream: ',el('b','',d.quick?'Typed words':w||''))}}
 // The time of the streaming PC, so every screen shows the same time.
 const two=n=>String(n).padStart(2,'0');
 function clock(){if(!S)return;const sc=S.studio.screen||{},pos=STAGE?(sc.stage_clock||'top'):(sc.clock||'off'),c=$('clk'),d=new Date(Date.now()+off);

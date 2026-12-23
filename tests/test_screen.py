@@ -80,6 +80,7 @@ here("/api/remote", dict(cmd="on")); R = C["remote"]
 r = there(f"/s/{R['view']}/stage"); ck = r[2].split(";")[0]
 check("screen link", r[0] == 302 and r[3] == "/screen?for=stage" and ck.startswith("naija_screen=") and "HttpOnly" in r[2], r[:4])
 check("a screen sees the screen", all(there(p, cookie=ck)[0] == 200 for p in ("/screen", "/base.css", "/common.js", "/fonts/Urbanist.ttf")))
+check("a screen cannot list slides or videos", there("/api/decks", cookie=ck)[0] == 401 and there("/api/videos", cookie=ck)[0] == 401)
 check("a screen cannot press or read settings", there("/api/studio", dict(cmd="clear"), ck)[0] == 401 and all(there(p, cookie=ck)[0] == 401 for p in ("/api/settings", "/api/status", "/dock", "/panel", "/api/screen/out", "/gfx.html")))
 check("a wrong screen link opens nothing", there("/s/wrong/room")[0] == 401 and there("/screen", cookie="naija_screen=wrong")[0] == 401)
 info = here("/api/screen/out")[1]; check("links in Stream control", info["phones"] and info["links"] and R["view"] in info["links"][0]["room"])
@@ -89,6 +90,46 @@ here("/api/remote", dict(cmd="off"))
 try: there("/s/" + R["view"] + "/room"); check("off: the door is closed", False)
 except OSError: check("off: the door is closed", True)
 check("off: a screen link is not valid", not remote.viewer(R, key=R["view"]))
+
+# ---- slides ----
+def raw(path, body, port=None, cookie="", rng=""):
+    c = http.client.HTTPConnection("127.0.0.1", port or design.PORT, timeout=10); h = {"X-Naija": "1", **({"Cookie": cookie} if cookie else {}), **({"Range": rng} if rng else {})}
+    c.request("POST" if body is not None else "GET", path, body, h); r = c.getresponse(); b = r.read(); c.close(); return r.status, b, r.getheader("Content-Type") or ""
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+for i in (1, 2, 3): raw(f"/api/decks/add?deck=Sunday%20talk&page={i}{'&new=1' if i == 1 else ''}{'&last=1' if i == 3 else ''}", PNG)
+check("slides added", server.decks()[0] == dict(name="Sunday talk", pages=["001.png", "002.png", "003.png"]) and here("/api/decks")[1]["decks"][0]["name"] == "Sunday talk")
+check("not a picture refused", raw("/api/decks/add?deck=x&page=1", b"%PDF-1.7 hello")[0] == 400)
+check("odd deck names are made safe", raw("/api/decks/add?deck=..%2F..%2Fevil&page=1", PNG)[0] == 200 and not os.path.exists(os.path.join(TMP, "evil")) and server.deck_name("../../evil") == "evil")
+here("/api/deck", dict(cmd="remove", deck="evil"))
+r = here("/api/deck", dict(cmd="show", deck="Sunday talk", i=0)); dk = L["on"].get("deck", {})
+check("show a slide", r[0] == 200 and dk.get("file") == "001.png" and dk.get("n") == 3 and dk.get("next") == "002.png", r)
+here("/api/deck", dict(cmd="step", by=1)); check("next slide", L["on"]["deck"]["i"] == 1 and C["studio"]["deck"]["i"] == 1)
+here("/api/deck", dict(cmd="step", by=1)); check("no slide after the last", here("/api/deck", dict(cmd="step", by=1))[0] == 409 and L["on"]["deck"]["i"] == 2)
+check("slide pictures served", raw("/deck/Sunday%20talk/002.png", None)[0] == 200 and raw("/deck/..%2Fsettings.json/x", None)[0] == 404)
+here("/api/deck", dict(cmd="show", deck="Sunday talk", i=0, to="screen")); check("a slide on the second screen only", L["screen"]["item"]["el"] == "deck" and L["on"]["deck"]["i"] == 2)
+check("slides stay up with a verse or a name", here("/api/studio", dict(cmd="show", el="verse", data=v))[0] == 200 and "deck" in L["on"])
+here("/api/studio", dict(cmd="clear")); check("clear takes slides off", "deck" not in L["on"])
+
+# ---- pictures and video ----
+os.makedirs(server.LIB, exist_ok=True); open(os.path.join(server.LIB, "flyer.png"), "wb").write(PNG)
+r = raw("/api/videos/add?name=..%2Ftestimony.MP4", b"\x00\x00\x00\x18ftypmp42" + b"1" * 5000); check("video added", r[0] == 200 and [x["name"] for x in server.videos()] == ["testimony.mp4"], r[:2])
+r = raw("/vid/testimony.mp4", None, rng="bytes=0-99"); check("video plays in parts", r[0] == 206 and len(r[1]) == 100 and r[2] == "video/mp4", r[0])
+here("/api/studio", dict(cmd="show", el="verse", data=v)); here("/api/studio", dict(cmd="show", el="media", data=dict(kind="video", file="testimony.mp4", layout="pip", pos="br", size=30, n=7)))
+check("video picture-in-picture with a name", L["on"]["media"]["layout"] == "pip" and "verse" in L["on"])
+check("missing file refused", here("/api/studio", dict(cmd="show", el="media", data=dict(kind="video", file="nope.mp4")))[0] == 409 and here("/api/studio", dict(cmd="show", el="media", data=dict(kind="picture", file="../settings.json")))[0] == 409)
+here("/api/studio", dict(cmd="hide", el="media", n=6)); check("an old video ending does not hide the new one", "media" in L["on"])
+here("/api/studio", dict(cmd="hide", el="media", n=7)); check("the video hides when it ends", "media" not in L["on"])
+here("/api/studio", dict(cmd="show", el="media", data=dict(kind="picture", file="flyer.png", layout="lower", caption="Youth week"))); here("/api/studio", dict(cmd="clear"))
+check("clear takes the picture off", "media" not in L["on"])
+r = here("/api/screen", dict(cmd="show", el="media", data=dict(kind="picture", file="flyer.png", layout="full"))); check("a picture on the second screen only", r[0] == 200 and L["screen"]["item"]["el"] == "media")
+here("/api/videos/remove", dict(name="testimony.mp4")); check("video removed", server.videos() == [])
+
+# ---- clear the second screen ----
+here("/api/studio", dict(cmd="show", el="verse", data=v)); here("/api/screen", dict(cmd="clear"))
+check("second screen cleared, the stream keeps its verse", L["screen"]["empty"] and L["screen"]["item"] is None and "verse" in L["on"])
+here("/api/studio", dict(cmd="show", el="lyrics")); check("the next thing comes back on the screen", not L["screen"]["empty"])
+here("/api/screen", dict(cmd="clear")); here("/api/screen", dict(cmd="show", el="verse", data=v)); check("or something sent to it", not L["screen"]["empty"])
+check("PDF reader served", raw("/pdf/pdf.mjs", None)[2].startswith("text/javascript") and raw("/pdf/pdf.worker.mjs", None)[0] == 200)
 
 # ---- OBS: projector, NDI, other screen (a pretend OBS) ----
 class Fake:

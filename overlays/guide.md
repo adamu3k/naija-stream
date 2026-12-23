@@ -39,6 +39,7 @@ Open it in the browser at `http://127.0.0.1:7788`, or from the docks inside OBS.
 - **Find a song**, **Your songs**, **Get lyrics online**, and dropping lyrics files (TXT, LRC, Word, ChordPro, SongSelect, OpenLyrics, OpenSong).
 
 ### Show on: Stream, or Second screen only
+With **Second screen only** chosen, the red **Clear** button at the top clears the second screen instead of the stream.
 At the top of the Bible and Songs tabs.
 - **Stream**: what you press goes on the stream. The room screen shows it too when it follows the stream.
 - **Second screen only**: the stream does not change. Only the room and stage screens show it. A yellow line around the top of the dock reminds you.
@@ -52,8 +53,17 @@ One person's name, or two people side by side. Change a name and it changes on s
 ### Music, Sound, Cameras
 Background music from your files or YouTube, quieter while you talk. Sound: hear what goes to the stream in headphones. Cameras: choose cameras, change scenes, mute the microphone, record, go live (two presses).
 
+### Slides
+Slides, pictures and videos, in one tab.
+- **Slides**: add a PDF or pictures (open **Add a PDF or pictures**). Each PDF page or picture becomes one slide. PowerPoint, Keynote or Google Slides: save or download as PDF first. The PDF is turned into pictures on this computer; nothing is sent anywhere.
+- **Previous** and **Next**, the left and right arrow keys, or press a slide. The big picture shows the slide that is up now.
+- **Full screen** or **Small, in a corner**. Slides can stay up with a name or a verse. **Hide slides** takes them off.
+- With **Show on: Second screen only**, the slides go to the room and stage screens and the stream keeps what it shows. The stage screen also shows the next slide.
+- **Picture or video**: a picture from My pictures, or a video, as **picture-in-picture** in a corner, a **small lower third** with a caption, or **full screen**. **Show it** and **Hide it**. Add videos in Graphics, **Pictures and video** (MP4 or WebM). There you can also choose the size, repeat, play the video's sound on the stream, and hide it by itself when it ends.
+
 ### Screen
 The control for the second screens during the service:
+- **Clear the second screen**: takes everything off the room and stage screens, the way Clear works for the stream. The next thing you put up comes back on them.
 - **Follow the stream**: on, the room screen shows the verses and songs that are on the stream. Off, it only shows what you send to it.
 - **Black room screen**: blanks the projector, for example during prayer.
 - **Back to what is on the stream**: ends what you sent to the screen only.
@@ -121,7 +131,8 @@ Mac notes: OBS 30 or newer from obsproject.com, macOS 13 or newer. The plugins f
 Your settings, pictures, music, songs and recordings stay when you update.
 
 ## Keyboard
-- Graphics: Enter sends the preview on air when you are not typing, Esc clears the screen, left and right arrows change the lyrics slide.
+- Graphics: Enter sends the preview on air when you are not typing, Esc clears the screen, left and right arrows change the lyrics slide (on the Slides page: the slide).
+- Dock, Slides tab: left and right arrows change the slide.
 - Dock: Ctrl+Enter shows typed words or saves and shows a typed song.
 
 ## When something does not work

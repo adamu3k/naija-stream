@@ -107,6 +107,11 @@ Two screens that are not the stream, so the people in the church see only what t
 - **Bring in another computer's screen**: Other screen, from a link or NDI, as the scene "Other Screen".
 - **Control** in the dock, **Screen** tab: follow the stream, black screen, messages, timer, clocks and sizes. At the top of the Bible and Songs tabs, **Show on: Second screen only** sends verses and songs to the screens without changing the stream.
 
+## Slides, pictures and video
+- **Slides**: a PDF or pictures, one slide each (PowerPoint: save as PDF). Full screen or small in a corner, on the stream or on the second screen only. Next and previous in the dock's **Slides** tab, with the arrow keys or by pressing a slide. The PDF is made into pictures on your computer with PDF.js.
+- **Pictures and video**: a picture or a video as picture-in-picture, a small lower third with a caption, or full screen. It can stay up with a name or a verse. Videos: MP4 or WebM, in Graphics, **Pictures and video**.
+- **Clear the second screen**: in the dock's Screen tab, or the Clear button with **Second screen only** chosen.
+
 ## Clock and text sizes
 A clock on the stream (Graphics, **Clock**: corner, top, or big and faint), and on the room and stage screens. All use the time of the streaming PC. Every graphic has its own text size in Graphics, **Text and fonts**, and A− and A+ in the dock change the one that is on screen now.
 

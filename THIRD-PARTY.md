@@ -3,6 +3,7 @@
 In this repository:
 - Fonts in `overlays/fonts`: SIL Open Font License (Archivo Black, Urbanist, Newsreader and others; each licence file sits next to its font)
 - `overlays/qrcode.js`: qrcode-generator 2.0.4 by Kazuhiko Arase, MIT
+- `overlays/pdf/`: PDF.js 6.5.438 (legacy build) by Mozilla, Apache License 2.0 (`overlays/pdf/LICENSE-pdfjs.txt`). Turns PDF pages into slides in your browser.
 - `app/bible`: 31 Bibles from eBible.org (https://ebible.org). The texts are unchanged, only stored in another file format. Public domain, or Creative Commons Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) as listed:
   - King James Version (KJV): public domain
   - World English Bible (WEB): public domain

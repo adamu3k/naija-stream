@@ -126,4 +126,17 @@ const findSet=()=>{try{return{in:'all',how:'all',...JSON.parse(localStorage.bibl
 function findControls(done){const d=el('div','f'),f=findSet();for(const[k,n]of[['in','Look in'],['how','Find']]){const s=el('select'),l=el('label','',n);s.append(...Object.entries(FIND[k]).map(([v,t])=>new Option(t,v)));s.value=f[k];s.onchange=()=>{const x={...findSet(),[k]:s.value};try{localStorage.bibleFind=JSON.stringify(x)}catch{}done()};l.append(s);d.append(l)}return d}
 // Send files one by one. what: 'bibles/add' or 'song/file'.
 async function sendFiles(what,files,say,extra=()=>''){let last=null;for(const f of files){say('Reading '+f.name);const r=await fetch(`/api/${what}?name=${encodeURIComponent(f.name)}${extra(f)}`,{method:'POST',headers:{'X-Naija':'1'},body:f}).then(r=>r.json()).catch(()=>({error:'The stream app is not running'}));say(r.ok||r.error,!!r.error);if(!r.error)last=r;else if(files.length>1)await new Promise(r=>setTimeout(r,2500))}return last}
+// Slides from a PDF or pictures. A PDF is turned into pictures here in the browser with PDF.js (Mozilla), one per page; nothing leaves this computer.
+// Returns the name the slides got, or nothing when it did not work.
+async function addSlides(files,name,say){files=[...files];if(!files.length)return;const pdf=files.find(f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf');
+  const deck=(name||'').trim()||(pdf||files[0]).name.replace(/\.[^.]+$/,'');let got='';
+  const up=async(blob,i,last)=>{const r=await fetch(`/api/decks/add?deck=${encodeURIComponent(deck)}&page=${i}${i===1?'&new=1':''}${last?'&last=1':''}`,{method:'POST',headers:{'X-Naija':'1'},body:blob}).then(r=>r.json()).catch(()=>({error:'The stream app is not running'}));if(r.error)throw new Error(r.error);got=r.deck};
+  try{if(pdf){say('Opening '+pdf.name);let lib;try{lib=await import('/pdf/pdf.mjs')}catch{throw new Error('This browser cannot read PDF files. Open Graphics in Chrome, Edge or Firefox and add it there.')}
+      lib.GlobalWorkerOptions.workerSrc='/pdf/pdf.worker.mjs';const doc=await lib.getDocument({data:new Uint8Array(await pdf.arrayBuffer())}).promise,n=Math.min(doc.numPages,300);
+      for(let i=1;i<=n;i++){say(`Making slide ${i} of ${n}`);const pg=await doc.getPage(i),v=pg.getViewport({scale:1}),vp=pg.getViewport({scale:Math.min(1920/v.width,1080/v.height)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+        const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,canvas:c,viewport:vp}).promise;await up(await new Promise(r=>c.toBlob(r,'image/jpeg',.9)),i,i===n)}
+      say(`${n} slides added: ${got}`+(doc.numPages>300?'. Only the first 300 pages.':''))}
+    else{const pics=files.filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type)).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));if(!pics.length)throw new Error('Use a PDF, or PNG, JPG or WebP pictures. PowerPoint: save it as PDF first.');
+      for(let i=0;i<pics.length;i++){say(`Adding slide ${i+1} of ${pics.length}`);await up(pics[i],i+1,i===pics.length-1)}say(`${pics.length} slides added: ${got}`)}
+    return got}catch(e){say(String(e.message||e),true)}}
 function dropZone(d,run){d.ondragover=e=>{e.preventDefault();d.classList.add('over')};d.ondragleave=()=>d.classList.remove('over');d.ondrop=e=>{e.preventDefault();d.classList.remove('over');run([...e.dataTransfer.files])}}
