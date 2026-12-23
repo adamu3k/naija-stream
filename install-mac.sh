@@ -72,7 +72,11 @@ cat >"$AGENT" <<EOF
 </dict></plist>
 EOF
 launchctl bootout "gui/$(id -u)" "$AGENT" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$AGENT" && echo "  The control panel runs now and starts when you log in"
+if launchctl bootstrap "gui/$(id -u)" "$AGENT" 2>/dev/null; then echo "  The control panel runs now and starts when you log in"
+else
+  (cd "$DEST" && nohup "$PY" -X utf8 "$DEST/app/server.py" >>"$DEST/server.log" 2>&1 &)
+  echo "  The control panel runs now. macOS did not accept the login item; it starts again after the next restart of the Mac if you run this script once more."
+fi
 cat >"$DEST/Naija Stream.command" <<EOF
 #!/bin/bash
 # Opens OBS and the control panel.
