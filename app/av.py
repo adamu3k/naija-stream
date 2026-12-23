@@ -131,7 +131,7 @@ def add_camera(o):
     h, sc = f"[Camera{tail(n)}]", scene_names(o)
     if h not in sc: o.call("CreateScene", sceneName=h)
     fill(o, h, o.call("CreateInput", sceneName=h, inputName=f"No camera {n} yet", inputKind="color_source_v3", inputSettings=dict(width=1920, height=1080, color=0xFF50213A))["sceneItemId"])
-    fill(o, h, o.call("CreateInput", sceneName=h, inputName="Webcam" + tail(n), inputKind=plat.WEBCAM, inputSettings={plat.CAMKEY: ""} if plat.WIN else dict(device_id="", buffering=False))["sceneItemId"])
+    fill(o, h, o.call("CreateInput", sceneName=h, inputName="Webcam" + tail(n), inputKind=plat.WEBCAM, inputSettings={plat.CAMKEY: ""} if plat.ASK else dict(device_id="", buffering=False))["sceneItemId"])
     net = dict(is_local_file=False, input="", input_format="", reconnect_delay_sec=3, buffering_mb=1, hw_decode=not plat.WIN, restart_on_activate=False, clear_on_media_end=True)
     fill(o, h, o.call("CreateInput", sceneName=h, inputName="Network Camera" + tail(n), inputKind="ffmpeg_source", inputSettings=net, sceneItemEnabled=False)["sceneItemId"])
     o.call("SetInputMute", inputName="Network Camera" + tail(n), inputMuted=True)

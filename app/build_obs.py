@@ -69,7 +69,7 @@ def collection(g, v):
     def keep(x): S.append(x); return x
     q = f"&game={g}"
     ph = lambda n, c: keep(src(n, "color_source", dict(width=1920, height=1080, color=c), "color_source_v3"))
-    def camera(n, **kw): return keep(src(n, plat.WEBCAM, {**({plat.CAMKEY: ""} if plat.WIN else dict(device_id="", buffering=False)), **was.get(n, {})}, **kw))
+    def camera(n, **kw): return keep(src(n, plat.WEBCAM, {**({plat.CAMKEY: ""} if plat.ASK else dict(device_id="", buffering=False)), **was.get(n, {})}, **kw))
     cam = camera("Webcam", filters=[record_filter("Record camera only", "Camera")])
     # A camera over the network: phone, IP camera or another PC. Empty until you choose it in the panel. Its sound starts off.
     def net(n): return keep(src(n, "ffmpeg_source", dict(is_local_file=False, input="", input_format="", reconnect_delay_sec=3, buffering_mb=1, hw_decode=not plat.WIN, restart_on_activate=False, clear_on_media_end=True), mixers=ALL, muted=True))
@@ -89,6 +89,8 @@ def collection(g, v):
         mixers=1 | 16, filters=[src("Turn down while talking", "compressor_filter", dict(ratio=10.0, threshold=-38.0, attack_time=60, release_time=900, output_gain=0.0, sidechain_source="Mic"))]))
     als = Scene("[Alerts]").add(music).add(keep(browser("Naija Alerts", f"{U}/alerts.html?game={g}", 1920, 1080, 30, False, True))).add(
         keep(browser("Streamlabs Alerts", f"{U}/go/alerts", 1920, 1080, 30, False, True))); helpers.append(als)
+    if church:      # the second screens: Bible and songs only for the room, and the preacher's screen. Shown with a projector or NDI, never on the stream.
+        for k, n in (("room", "Room"), ("stage", "Stage")): helpers.append(Scene(f"[Screen] {n}").add(keep(browser(f"{n} Screen Page", f"{U}/screen?for={k}", 1920, 1080, 30)), D.FULL, 2, locked=True))
     valerts = keep(browser("Vertical Alerts", f"{U}/alerts.html?v=1{q}", D.VW, D.VH, 30))
     made = {}
     def once(name, *a, **kw):
@@ -200,9 +202,11 @@ def hw(kind, br):
     if kind == "h264_texture_amf": return dict(rate_control="CBR", bitrate=br, keyint_sec=2, preset="quality", profile="high")
     if kind == "obs_qsv11_v2": return dict(rate_control="CBR", bitrate=br, keyint_sec=2, target_usage="TU4", profile="high")
     if kind == "obs_x264": return x264(br, "veryfast")
+    if "videotoolbox" in kind: return dict(rate_control="CBR", bitrate=br, keyint_sec=2, profile="high")
     return dict(rate_control="CBR", bitrate=br, keyint_sec=2, profile=100, bf=0)
 
-DOCKS = [("Bible, Songs and Music", "/dock", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1001"), ("Stream Control", "/panel", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1002")]
+DOCKS = [("Bible, Songs and Music", "/dock", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1001"), ("Stream Control", "/panel", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1002"),
+         ("Second Screen", "/dock?tab=screen", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1003"), ("Naija Help", "/dock?tab=help", "b1a6f3d0-5c1e-4a0f-9d52-7a1e5d0c1004")]
 def docks(c):
     """Add our docks to the OBS Docks menu. Docks you made yourself stay."""
     if not c.has_section("BasicWindow"): c.add_section("BasicWindow")

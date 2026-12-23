@@ -9,7 +9,7 @@ const evs=[]; function onEvent(f){evs.push(f)}
 (function connect(){
   const es=new WebSocket(`ws://${location.host}/api/events${ALSO?'?also='+ALSO:''}`);
   es.onmessage=m=>{const d=JSON.parse(m.data);
-    if(d.type==='state'){if(S&&d.state.version&&S.version&&d.state.version!==S.version)return location.reload();S=d.state;subs.forEach(f=>f(S))} else evs.forEach(f=>f(d))};      // the app was updated: load the new page
+    if(d.type==='state'){if(S&&d.state.version&&S.version&&d.state.version!==S.version)return location.reload();S=d.state;S.off=S.now?S.now*1000-Date.now():0;subs.forEach(f=>f(S))} else evs.forEach(f=>f(d))};      // the app was updated: load the new page
   es.onclose=()=>{if(AWAY)fetch('/base.css').then(r=>{if(r.status===401)location.href='/'}).catch(()=>{});setTimeout(connect,2000)};      // a removed phone goes back to the code page
 })();
 // Adire cloth tile: four resist-dye motifs, drawn as one repeating SVG.
@@ -48,7 +48,9 @@ let fontsDone='';function fonts(){const t=S.studio?.text||{},list=JSON.stringify
   const r=document.documentElement.style,q=n=>`"${n.replace(/"/g,'')}",NotoSans,sans-serif`;
   document.body.classList.toggle('tf',!!t.font);document.body.classList.toggle('hf',!!t.head);if(t.font)r.setProperty('--tf',q(t.font));if(t.head)r.setProperty('--hf',q(t.head))}
 const fontName=f=>f.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ');
-const TS=k=>((S.studio?.text?.scale||100)/100)*((S.studio?.text?.[k]||100)/100);
+const TS=k=>{const t=S.studio?.text||{};return((t.scale||100)/100)*((t[k]||t.other||100)/100)};
+// The time on the streaming PC, so every page and screen shows the same time. S.off is the difference to this device's clock.
+const clockText=(d,h24,secs)=>{const p=n=>String(n).padStart(2,'0');let h=d.getHours();const ap=h24?'':h<12?' AM':' PM';if(!h24)h=h%12||12;return`${h24?p(h):h}:${p(d.getMinutes())}${secs?':'+p(d.getSeconds()):''}${ap}`};
 // Bigger or smaller writing on the control pages: A- and A+ next to the title. Remembered on this PC.
 addEventListener('DOMContentLoaded',()=>{const h=document.querySelector('header');if(!h||document.body.classList.contains('embed'))return;
   const z=()=>{let v=1;try{v=+localStorage.uiZoom||1}catch{}document.body.style.zoom=v;return v},set=d=>{const v=Math.max(.8,Math.min(1.8,Math.round((z()+d)*10)/10));try{localStorage.uiZoom=v}catch{}z();dispatchEvent(new Event('resize'))};
@@ -114,8 +116,9 @@ let pcFonts=null;
 async function textControls(box){const t={...S.studio.text},save=()=>post('/api/settings',{studio:{text:t}});if(!pcFonts)pcFonts=await fetch('/api/fonts').then(r=>r.json()).then(r=>r.pc).catch(()=>[]);
   const L=(txt,x)=>{const l=el('label','',txt);l.append(x);return l},sl=(k,n)=>{const r=el('input');r.type='range';r.min=60;r.max=180;r.step=5;r.value=t[k]||100;const l=L(`${n}: ${r.value}%`,r);r.oninput=()=>l.firstChild.textContent=`${n}: ${r.value}%`;r.onchange=()=>{t[k]=+r.value;save()};return l};
   const fp=(k,n)=>{const s=el('select'),g=(lab,l)=>{const o=el('optgroup');o.label=lab;o.append(...l.map(x=>new Option(x,x)));return o};s.append(new Option('Normal font of the look',''),g('Built in',['Urbanist','Saira','Newsreader','Archivo','NotoSans']),...((S.fonts||[]).length?[g('Added by you',S.fonts.map(fontName))]:[]),g('On this PC',pcFonts));s.value=t[k]||'';s.onchange=()=>{t[k]=s.value;save()};const l=L(n,s);l.style.gridColumn='span 2';return l};
-  const f=el('div','f');f.append(sl('scale','All writing'),sl('verse','Bible verses'),sl('lyrics','Lyrics'),sl('lower','Lower thirds'),sl('giving','Giving'),sl('other','Notes, quotes, the rest'),fp('font','Font for verses and lyrics'),fp('head','Font for names and titles'));
-  const back=el('button','','Back to normal sizes');back.type='button';back.onclick=()=>{Object.assign(t,{scale:100,verse:100,lyrics:100,lower:100,giving:100,other:100});save().then(()=>textControls(box))};
+  const SZ={scale:'All writing',verse:'Bible verses',lyrics:'Lyrics',lower:'Lower thirds',giving:'Giving',notes:'Sermon notes',quote:'Quotes',announce:'Announcements',card:'Title cards',ticker:'Ticker',clock:'Clock',screen:'Room screen',stage:'Stage screen'};
+  const f=el('div','f');f.append(...Object.entries(SZ).map(([k,n])=>sl(k,n)),fp('font','Font for verses and lyrics'),fp('head','Font for names and titles'));
+  const back=el('button','','Back to normal sizes');back.type='button';back.onclick=()=>{for(const k in SZ)t[k]=100;t.other=100;save().then(()=>textControls(box))};
   box.replaceChildren(f,back,el('p','mini','To add your own font files, open Graphics, Text and fonts.'))}
 // Where and how the Bible search looks. Remembered on this PC. Returns the settings as part of a link.
 const FIND={in:{all:'Whole Bible',ot:'Old Testament',nt:'New Testament',law:'Law (Genesis to Deuteronomy)',history:'History',poetry:'Job to Song of Solomon',psalms:'Psalms',proverbs:'Proverbs',prophets:'Prophets',gospels:'Gospels',letters:'Letters'},how:{all:'These words, then the same meaning',phrase:'Exactly these words',meaning:'Same meaning, any words'}};

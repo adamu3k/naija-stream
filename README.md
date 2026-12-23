@@ -1,5 +1,7 @@
 # Naija Stream
-A streaming setup for OBS and vMix: scenes and graphics for games and church, one control panel, a Bible and song dock that listens, and streaming to several platforms. Works on Windows and Linux. Everything runs on your own computer.
+A streaming setup for OBS and vMix: scenes and graphics for games and church, one control panel, a Bible and song dock that listens, and streaming to several platforms. Works on Windows, Linux and Mac. Everything runs on your own computer. A second screen shows only the Bible and songs on a projector or TV, and a stage screen gives the preacher the time.
+
+The full guide is in [overlays/guide.md](overlays/guide.md), and in the app under **Help**.
 
 ## Install
 **Windows**: download `Naija-Stream-Setup.exe` from [Releases](https://github.com/adamu3k/naija-stream/releases) and open it. More below.
@@ -13,6 +15,13 @@ cd naija-stream
 **Update on Linux**: press **Update** in Stream control, or run `cd naija-stream && git pull && ./install.sh --no-plugins --yes`. Your settings, pictures and music stay.
 
 It installs OBS and what it needs, builds the OBS plugins (Aitum Multistream, Aitum Vertical, Move Transition, Replay Source, Source Record, Shaderfilter, Composite Blur, Advanced Masks, Browser Transition, PipeWire Audio Capture), adds the scenes, the background service and a menu entry. Close OBS first. Building the plugins takes 5 to 15 minutes the first time; plugins you already have are kept. `./install.sh --help` lists the options. Run it again to update.
+
+**Mac** (macOS 13 or newer, OBS 30 or newer from obsproject.com): download the code (or `Naija-Stream-Mac.zip` from Releases), then in Terminal:
+```
+cd naija-stream
+./install-mac.sh
+```
+It adds the scenes, the control panel (it starts when you log in) and a Naija Stream shortcut on the Desktop. The OBS plugins are not built on a Mac; the installer lists their Mac installers. Update with **Update** in Stream control. The Mac version has not been tested on a real Mac yet; please report what you find.
 
 On Windows, Browser Transition and PipeWire Audio Capture are not included: the first has no Windows version, and the second is for Linux only.
 
@@ -90,6 +99,20 @@ Control everything from a phone, tablet or another computer on the same network.
 - On Linux with the ufw firewall, allow it once: `sudo ufw allow from 192.168.0.0/16 to any port 7789 proto tcp`.
 - Some routers keep Wi-Fi devices apart ("AP isolation" or a guest network). If the page does not open, use the main Wi-Fi.
 
+## Second screen: room and stage
+Two screens that are not the stream, so the people in the church see only what they need.
+- **Room screen**: only the Bible and songs, big, for a projector or TV. It follows the stream, or shows what you send to it only. Background: church colours, black, your picture, green or clear. Optional clock.
+- **Stage screen**: for the preacher: the time, a timer (yellow at 5 minutes, red when over), the words on screen, the next song slide and your messages ("Five minutes left").
+- **Send them out** in Stream control, **Second screen**: full screen on a second monitor, TV or projector (HDMI, USB-C, dock station), in a window, by NDI (with the DistroAV plugin), or as a link for a smart TV, another PC or another OBS on the network (it only shows; it cannot control). With vMix: Fullscreen 2 or Output 2 to 4.
+- **Bring in another computer's screen**: Other screen, from a link or NDI, as the scene "Other Screen".
+- **Control** in the dock, **Screen** tab: follow the stream, black screen, messages, timer, clocks and sizes. At the top of the Bible and Songs tabs, **Show on: Second screen only** sends verses and songs to the screens without changing the stream.
+
+## Clock and text sizes
+A clock on the stream (Graphics, **Clock**: corner, top, or big and faint), and on the room and stage screens. All use the time of the streaming PC. Every graphic has its own text size in Graphics, **Text and fonts**, and A− and A+ in the dock change the one that is on screen now.
+
+## Typing your own words
+In the dock, **Type it yourself** (Bible) shows a paraphrase like a verse: an empty line makes parts you show one by one, the label buttons fill in Paraphrase, My words or Summary, and a preview shows how it reads. In **Songs**, the slides appear as you type; press one to show it without saving, or **Split long slides** to make short ones. Ctrl+Enter shows.
+
 ## Names of the people on screen
 Open **Names** in the dock or on your phone. Press a name to show it, press **Edit** to change it (a name that is on screen changes at once), or choose two people and press **Show both names** for one name on each side. The Two People scene uses the same two names.
 
@@ -156,8 +179,9 @@ It also understands `john three sixteen`, misspelt books, `John 3:16,18` and `Ro
 - Change names, colours or camera positions for good: edit `app/design.py`, close OBS, run `python3 app/build_obs.py fc26`. This replaces that game's scenes; old ones go to `backups`.
 - On Linux with Wayland, OBS cannot show web docks, so the Bible page opens in its own window.
 - Linux: turn off the background service with `systemctl --user disable --now naija-stream`.
+- Mac: turn it off with `launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.naijastream.server.plist`.
 - Stream keys are stored by OBS, never in this folder's code. `backups` can contain them: do not share that folder.
 
 ## For developers
-`python3 tests/test_heard.py` checks verse finding. `python3 tests/test_church.py` checks Bible and lyrics files, churches and vMix (simulated). `python3 tests/test_remote.py` checks phone control and names. `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
+`python3 tests/test_heard.py` checks verse finding. `python3 tests/test_church.py` checks Bible and lyrics files, churches and vMix (simulated). `python3 tests/test_remote.py` checks phone control and names. `python3 tests/test_screen.py` checks the second screens, the clock, typed words and the Mac settings. `python3 app/bible/make.py <folder>` rebuilds the Bibles from eBible.org downloads. `python3 app/windows/make.py` builds the Windows zip. GitHub Actions builds the installer and tests it on Windows.
 Other people's work is listed in [THIRD-PARTY.md](THIRD-PARTY.md).

@@ -11,6 +11,7 @@
 !/overlays
 !/tests
 !/install.sh
+!/install-mac.sh
 /app/windows/parts
 __pycache__
 *.bak*

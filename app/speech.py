@@ -25,7 +25,7 @@ def install(say=print, model_too=True):
         if os.name == "nt": raise OSError("The speech engine is missing. Run Install again.")
         say("Installing the speech engine"); v = os.path.join(HOME, "venv")
         subprocess.run([sys.executable, "-m", "venv", "--clear", v], check=True, capture_output=True)
-        subprocess.run([PY, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary", ":all:", *PACKAGES], check=True, capture_output=True)
+        subprocess.run([PY, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary", ":all:", *PACKAGES, *(["sounddevice"] if sys.platform == "darwin" else [])], check=True, capture_output=True)      # Mac: the microphone through sounddevice
         open(os.path.join(v, "ok"), "w").close()
     if model_too and not model():
         part = os.path.join(HOME, "model.part"); h = hashlib.sha256(); n = 0; pct = -1

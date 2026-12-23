@@ -42,7 +42,7 @@ f = lambda n: os.path.join(model, n)
 rec = sherpa_onnx.OnlineRecognizer.from_transducer(tokens=f("tokens.txt"), encoder=f("encoder.onnx"), decoder=f("decoder.onnx"), joiner=f("joiner.onnx"), num_threads=1,
     enable_endpoint_detection=True, rule1_min_trailing_silence=2.0, rule2_min_trailing_silence=.8, rule3_min_utterance_length=20)
 st = rec.create_stream(); last = ""; n = 0; peak = 0.0; out(ready=True)
-for x in wav() if device.startswith("file:") and device.lower().endswith(".wav") else windows() if os.name == "nt" else linux():
+for x in wav() if device.startswith("file:") and device.lower().endswith(".wav") else windows() if os.name == "nt" or sys.platform == "darwin" else linux():
     peak = max(peak, float(np.abs(x).max()) if len(x) else 0); n += 1
     st.accept_waveform(RATE, x)
     while rec.is_ready(st): rec.decode_stream(st)

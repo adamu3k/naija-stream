@@ -2,9 +2,9 @@
 import hashlib, hmac, ipaddress, os, secrets, socket, subprocess, threading, time
 from http.server import ThreadingHTTPServer
 import av, design
-PORT = design.PORT + 1; RULE = "Naija Stream phone control"; COOKIE = "naija_device"
+PORT = design.PORT + 1; RULE = "Naija Stream phone control"; COOKIE = "naija_device"; VIEW = "naija_screen"      # VIEW: a screen that may only look, never press
 BIND = "0.0.0.0"
-new = lambda: dict(on=False, key=secrets.token_urlsafe(18), code=f"{secrets.randbelow(10**6):06d}", devices=[])
+new = lambda: dict(on=False, key=secrets.token_urlsafe(18), code=f"{secrets.randbelow(10**6):06d}", devices=[], view=secrets.token_urlsafe(18))
 seen = {}; wrong = []; door = None; lock = threading.RLock()
 digest = lambda t: hashlib.sha256(t.encode()).hexdigest()
 
@@ -60,10 +60,15 @@ def who(R, cookies):
     h = digest(t); d = next((d for d in R["devices"] if hmac.compare_digest(d["hash"], h)), None)
     if d: seen[d["id"]] = time.time()
     return d
+def viewer(R, cookies="", key=None):
+    """A TV, projector PC or OBS on another computer that opened a screen link. It may show the second screens, nothing else."""
+    if not R["on"] or not R.get("view"): return False
+    t = key if key is not None else next((c.split("=", 1)[1] for c in map(str.strip, (cookies or "").split(";")) if c.startswith(VIEW + "=")), "")
+    return bool(t) and hmac.compare_digest(t.encode(), R["view"].encode())
 def state(R):
     """For the page on this PC only: it holds the key."""
     on = bool(R["on"] and door)
-    return dict(on=on, code=R["code"], port=PORT, linux=os.name != "nt", links=[dict(url=f"http://{a}:{PORT}", scan=f"http://{a}:{PORT}/r/{R['key']}") for a in addresses()] if on else [],
+    return dict(on=on, code=R["code"], port=PORT, linux=os.name != "nt", links=[dict(url=f"http://{a}:{PORT}", scan=f"http://{a}:{PORT}/r/{R['key']}", room=f"http://{a}:{PORT}/s/{R['view']}/room", stage=f"http://{a}:{PORT}/s/{R['view']}/stage") for a in addresses()] if on else [],
         devices=[dict(id=d["id"], name=d["name"], added=d["added"], now=time.time() - seen.get(d["id"], 0) < 45) for d in R["devices"]])
 PAGE = r"""<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to Naija Stream</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14153A;color:#fff;font:18px/1.45 system-ui,sans-serif}main{width:min(340px,86vw);display:grid;gap:14px}h1{font-size:28px;margin:0;line-height:1.15}p{margin:0;color:#C9CBEA}

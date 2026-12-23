@@ -51,7 +51,11 @@ DEFAULT["studio"] = dict(
   brand=dict(logo=True, logo2=False, text="", program="", pos="tr", x=88, y=6, size=100, style="glass", pos2="tl", x2=12, y2=6, size2=100),
   card=dict(word="Welcome", band="Stay tuned", logos=True, bg="glory"),
   pics=dict(fit="overlay", secs=8, sort="new"),
-  text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, font="", head=""))      # text size in percent, and fonts
+  text=dict(scale=100, verse=100, lyrics=100, lower=100, giving=100, other=100, notes=100, quote=100, announce=100, card=100, ticker=100, clock=100, screen=100, stage=100, font="", head=""),      # text size in percent, and fonts
+  clock=dict(pos="tl", style="glass", secs=False, h24=False, date=False),      # the clock on the stream
+  # The second screens. Room: only the Bible and songs, for a projector or TV. Stage: for the preacher, with the time.
+  screen=dict(follow=True, verse=True, lyrics=True, notes=False, quote=False, announce=False, card=False, bg="dark", ref="top", caps=False, clock="off",
+    stage_clock="top", secs=False, h24=False, next=True, mins=30, other="", other_kind="web"))
 SECRET = ("alerts_url", "chat_url", "devices", "youtube_key", "vmix", "remote")
 def app_version():
     """Changes whenever the app's files change, so open pages (OBS docks too) reload themselves after an update."""
@@ -70,7 +74,10 @@ def load():
     try: s.update(json.load(open(CONF, encoding="utf-8")))
     except FileNotFoundError: pass
     for k, v in DEFAULT["studio"].items(): s["studio"].setdefault(k, v)
-    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker", "verse", "giving", "text"):      # new settings inside older saved ones
+    t = s["studio"].get("text")
+    if isinstance(t, dict) and "notes" not in t:      # "Notes, quotes and the rest" became one size for each
+        for k in ("notes", "quote", "announce", "card"): t[k] = t.get("other", 100)
+    for part in ("church", "brand", "card", "pics", "lower", "song", "ticker", "verse", "giving", "text", "clock", "screen"):      # new settings inside older saved ones
         if isinstance(s["studio"].get(part), dict):
             for k, v in DEFAULT["studio"][part].items(): s["studio"][part].setdefault(k, v)
     for k, v in DEFAULT["listen"].items(): s["listen"].setdefault(k, v)
@@ -80,8 +87,10 @@ def load():
     return s
 conf = load()
 # What is on screen right now. Only one main graphic at a time; the ticker runs on its own.
-live = dict(on={}, last="verse"); MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce", "card"); hide_timer = None
-KEEP = ("brand",)      # stays on when you clear the screen
+live = dict(on={}, last="verse", screen=dict(item=None, black=False, msg="", timer=dict(run=False, end=0, left=1800)))
+MAIN = ("lower", "lyrics", "verse", "notes", "quote", "giving", "announce", "card"); hide_timer = None
+KEEP = ("brand", "clock")      # stays on when you clear the screen
+ROOM = ("verse", "lyrics", "notes", "quote", "announce", "card")      # what the second screens can show
 LIB = os.path.join(MEDIA, "lib"); PICS = (".png", ".jpg", ".jpeg", ".webp")
 KINDS = ("logo", "logo2", "bg", "flyer", "speaker", "qr")
 FONTS = os.path.join(ROOT, "fonts"); FONT_EXT = (".ttf", ".otf", ".woff", ".woff2")
@@ -166,13 +175,16 @@ def studio(d):
     with lock:
         if hide_timer and (cmd != "show" or e != "ticker"): hide_timer.cancel(); hide_timer = None
         if cmd == "show":
-            if e not in MAIN + ("ticker", "brand", "picture"): raise ValueError("Unknown graphic")
-            data = song_slide() if e == "lyrics" else d.get("data")
+            if e not in MAIN + ("ticker", "brand", "picture", "clock"): raise ValueError("Unknown graphic")
+            quick = e == "lyrics" and isinstance(d.get("data"), dict) and d["data"].get("quick")      # words typed just now, not a saved song
+            data = song_slide() if e == "lyrics" and not quick else d.get("data")
+            if quick: data = dict(text=str(data.get("text", ""))[:3000], style=str(data.get("style") or conf["studio"]["song"]["style"]), quick=True)
             if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
             if e == "picture": slideshow(None); data = {**live["on"].get("picture", {}), **{k: v for k, v in data.items() if k in ("h", "v")}}      # a wide and a tall picture can be up together
             if e in MAIN:
                 for k in MAIN: live["on"].pop(k, None)
             live["on"][e] = data
+            if e in ROOM and conf["studio"]["screen"]["follow"]: live["screen"]["item"] = None      # the room screen follows the stream again
             if e in ("lyrics", "verse", "notes"): live["last"] = e
             secs = int(d.get("secs") or 0)
             if e == "lower" and secs > 0:
@@ -185,13 +197,44 @@ def studio(d):
             else: live["on"].pop(e, None)
         elif cmd == "clear":
             slideshow(None)
+            if conf["studio"]["screen"]["follow"]: live["screen"]["item"] = None
             for k in [k for k in live["on"] if k not in KEEP]: live["on"].pop(k)
         elif cmd == "last" and e in ("lyrics", "verse", "notes"): live["last"] = e
         elif cmd == "slide":
             conf["studio"]["song"]["slide"] = int(d["to"]); data = song_slide(); live["last"] = "lyrics"; save()
-            if "lyrics" in live["on"]: live["on"]["lyrics"] = data
+            if "lyrics" in live["on"] and not live["on"]["lyrics"].get("quick"): live["on"]["lyrics"] = data
+            it = live["screen"]["item"]
+            if it and it["el"] == "lyrics" and it["data"].get("song"): it["data"] = {**data, "song": True}
         else: raise ValueError("Unknown command")
     tell(); return "Done"
+def screen(d):
+    """The second screens. Show something on them only, blank the room screen, a message for the preacher, and the preacher's timer."""
+    c = d.get("cmd"); L = live["screen"]; msg = "Done"
+    with lock:
+        if c == "show":
+            e = d.get("el")
+            if e not in ROOM: raise ValueError("Unknown graphic")
+            data = d.get("data")
+            if e == "lyrics" and not (isinstance(data, dict) and data.get("quick")): data = {**song_slide(), "song": True}
+            if not isinstance(data, dict) or len(json.dumps(data)) > 20000: raise ValueError("Nothing to show")
+            L.update(item=dict(el=e, data=data), black=False); msg = "On the second screen only"
+        elif c == "hide": L["item"] = None; msg = "The screen follows the stream" if conf["studio"]["screen"]["follow"] else "Screen cleared"
+        elif c == "black": L["black"] = bool(d.get("on")); msg = "Room screen is black" if L["black"] else "Room screen is back"
+        elif c == "msg": L["msg"] = re.sub(r"\s+", " ", str(d.get("text", ""))).strip()[:300]; msg = "Message on the stage screen" if L["msg"] else "Message removed"
+        elif c == "timer":
+            T = L["timer"]; a = d.get("act"); now = time.time(); left = T["end"] - now if T["run"] else T["left"]
+            if a == "start": T.update(run=True, end=now + left); msg = "Timer running"
+            elif a == "pause": T.update(run=False, left=left); msg = "Timer paused"
+            elif a == "set":
+                m = max(1, min(600, int(d.get("mins") or 30))); T.update(run=False, left=m * 60, end=0); conf["studio"]["screen"]["mins"] = m; save(); msg = f"Timer set to {m} minutes"
+            elif a == "add":
+                k = max(-3600, min(3600, int(d.get("secs") or 60)))
+                if T["run"]: T["end"] += k
+                else: T["left"] += k
+                msg = "Time added" if k > 0 else "Time taken off"
+            else: raise ValueError("Unknown command")
+        else: raise ValueError("Unknown command")
+    tell(); return msg
 def people(d):
     """The names of the people on screen: change them, show one name, or two side by side. A name that is on screen changes at once."""
     cmd = d.get("cmd"); msg = None
@@ -240,6 +283,7 @@ def phones(d):
     with lock:
         if c in ("on", "off"): R["on"] = c == "on"
         elif c == "new": n = remote.new(); R.update(key=n["key"], code=n["code"]); msg = "New code. Connected devices stay connected."
+        elif c == "newview": R["view"] = remote.new()["view"]; msg = "New screen links. Screens with the old link stop showing."
         elif c == "remove": R["devices"] = [x for x in R["devices"] if x["id"] != d.get("id")]; msg = "Device removed"
         else: raise ValueError("Unknown command")
         save()
@@ -263,13 +307,13 @@ class Cut:
             r = subprocess.run([speech.PY, "-X", "utf8", os.path.join(HERE, "cutout.py"), speech.CUT], input=rgba, capture_output=True, timeout=120, **({"creationflags": 0x08000000} if os.name == "nt" else {}))
         if r.returncode or len(r.stdout) != 320 * 320: raise OSError("The background could not be removed: " + r.stderr.decode(errors="replace")[-200:])
         return r.stdout
-def show_verse(v, vid=None):
+def show_verse(v, vid=None, to=None):
     """A verse picked from search: look it up again, so the version and numbering are right."""
     b = scripture.book(str(v.get("book", "")))
     if b is None: raise ValueError("Unknown book")
     vid = vid if vid in scripture.NAMES else conf["listen"]["version"]
     n = int(v.get("verse", 1)); last = int(v.get("end") or n)
-    return show_heard(heard.make(b, int(v.get("chapter", 1)), n, last, vid))
+    return show_heard(heard.make(b, int(v.get("chapter", 1)), n, last, vid), to)
 def chat_link(u):
     """Turn a YouTube live link into its chat box link. Other links are used as they are."""
     m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|live/)|youtu\.be/|studio\.youtube\.com/video/)([\w-]{11})", u)
@@ -327,7 +371,7 @@ def public(full=False):
     s = {k: v for k, v in conf.items() if k not in SECRET}
     if not full:      # overlays need the words of the current song only
         st = dict(s["studio"]); now = st["song"]["i"]; st["songs"] = [x if i == now else dict(title=x["title"], text="") for i, x in enumerate(st["songs"])]; st["cues"] = []; s["studio"] = st
-    s.update(version=VERSION, mixscene=MIX["scene"], churches=churches.every() if full else [], fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media())
+    s.update(version=VERSION, mixscene=MIX["scene"], churches=churches.every() if full else [], fonts=my_fonts(), games=design.GAMES, rects={g: design.rects(g) for g in design.GAMES}, clip=design.CLIP, vclip=design.VCLIP, live=live, media=media(), now=time.time())
     return s
 def push(ev, topic=None):
     with lock:
@@ -339,8 +383,8 @@ def push(ev, topic=None):
             else: q.put(ev)
 MIX = dict(scene="")      # the church scene that is on air in vMix, so the live graphics do not repeat its words
 def tell(): push(dict(type="state", state=public(True)))
-def show_heard(f):
-    """Put a verse or song slide from the list on screen."""
+def show_heard(f, to=None):
+    """Put a verse or song slide from the list on screen. to="screen": on the second screens only, not the stream."""
     with lock:
         st = conf["studio"]
         if f["kind"] == "verse":
@@ -351,16 +395,17 @@ def show_heard(f):
             if not 0 <= f["song"] < len(st["songs"]): raise ValueError("That song was removed")
             st["song"].update(i=f["song"], slide=f["slide"]); data = None
         save()
+    if to == "screen": return screen(dict(cmd="show", el="verse" if f["kind"] == "verse" else "lyrics", data=data))
     return studio(dict(cmd="show", el="verse" if f["kind"] == "verse" else "lyrics", data=data))
 cut = Cut(); hear = ears.Ears(conf, push, show_heard); meter = av.Meter(); playing = dict(title="", at=0, length=0, count=0)
-def step_verse(by):
+def step_verse(by, to=None):
     p = hear.ear.place
     if not p: raise ValueError("Show a verse first")
     b, c, v = p; B = scripture.bible("kjv")[b]; v += by
     if v < 1: c -= 1; v = len(B[c - 1]) if c >= 1 else 0
     elif v > len(B[c - 1]): c += 1; v = 1
     if not heard.valid(b, c, v): raise ValueError("That is the end of the book")
-    return show_heard(heard.make(b, c, v, None, conf["listen"]["version"]))
+    return show_heard(heard.make(b, c, v, None, conf["listen"]["version"]), to)
 def music(d):
     """Background music, played inside OBS."""
     m = conf["music"]; cmd = d.get("cmd")
@@ -421,7 +466,7 @@ def main_key(o):
 
 def cameras(o=None):
     out = []
-    if plat.WIN:      # Windows: ask OBS which cameras it can see
+    if plat.ASK:      # Windows and Mac: ask OBS which cameras it can see
         if not o: return out
         try: items = o.call("GetInputPropertiesListPropertyItems", inputName="Webcam", propertyName=plat.CAMKEY)["propertyItems"]
         except OBSError: return out
@@ -549,12 +594,15 @@ def vmix_action(a, d):
         v.call("AudioOn" if m["muted"] else "AudioOff", Input=m["key"]); return "Mic on" if m["muted"] else "Mic muted"
     if a == "collection": raise vmix.VmixError("With vMix the church scenes are used. Choose OBS at the top to change game.")
     raise vmix.VmixError("This button works with OBS. In vMix, use the vMix page or vMix itself.")
+def timer_text():
+    T = live["screen"]["timer"]; left = int(round(T["end"] - time.time() if T["run"] else T["left"])); a = abs(left)
+    return ("-" if left < 0 else "") + (f"{a // 3600}:{a // 60 % 60:02d}:{a % 60:02d}" if a >= 3600 else f"{a // 60}:{a % 60:02d}")
 def feed():
     """What is on screen, as one row, for vMix titles (Data Sources) and other programs."""
     on, st = live["on"], conf["studio"]; g = lambda e, k: str(on.get(e, {}).get(k, "") or "")
     two = on.get("lower", {}).get("two") or {}
     row = dict(verse_ref=g("verse", "ref"), verse_text=g("verse", "text"), verse_version=g("verse", "version"), lyrics=g("lyrics", "text"), name=g("lower", "name"), role=g("lower", "role"), name2=str(two.get("name", "")), role2=str(two.get("role", "")), notes_title=g("notes", "title"), notes=g("notes", "lines"), quote=g("quote", "text"), quote_by=g("quote", "by"),
-        announce_title=g("announce", "title"), announce_when=g("announce", "when"), church=st["church"]["name"], service=st["church"]["service"], sermon=st["church"]["topic"], preacher=st["church"]["preacher"], giving_title=st["giving"]["title"])
+        announce_title=g("announce", "title"), announce_when=g("announce", "when"), stage_message=live["screen"]["msg"], timer=timer_text(), church=st["church"]["name"], service=st["church"]["service"], sermon=st["church"]["topic"], preacher=st["church"]["preacher"], giving_title=st["giving"]["title"])
     for n, x in enumerate(st["giving"]["items"][:6], 1): row[f"giving{n}_name"] = x["k"]; row[f"giving{n}"] = x["v"]
     return row
 
@@ -687,6 +735,85 @@ def highlights(o):
     threading.Thread(target=run, daemon=True).start()
     return f"Playing your last {len(files)} replays"
 
+SCR = dict(room=("[Screen] Room", "Room Screen Page", "Naija Room Screen"), stage=("[Screen] Stage", "Stage Screen Page", "Naija Stage Screen"))
+OTHER = ("Other Screen", "Other Screen Page", "Other Screen NDI")
+def page_in(o, scene, name, url, have=None):
+    """A scene with one full-size web page in it. Made if missing; the link is set again if it changed."""
+    have = av.scene_names(o) if have is None else have
+    if scene not in have: o.call("CreateScene", sceneName=scene)
+    if name in av.names(o):
+        if o.call("GetInputSettings", inputName=name)["inputSettings"].get("url") != url: o.call("SetInputSettings", inputName=name, inputSettings=dict(url=url))
+        if not any(i["sourceName"] == name for i in o.call("GetSceneItemList", sceneName=scene)["sceneItems"]): av.fill(o, scene, o.call("CreateSceneItem", sceneName=scene, sourceName=name)["sceneItemId"])
+        return
+    av.fill(o, scene, o.call("CreateInput", sceneName=scene, inputName=name, inputKind="browser_source", inputSettings=dict(url=url, width=1920, height=1080, fps=30, fps_custom=True, shutdown=False, restart_when_active=False, webpage_control_level=0))["sceneItemId"])
+def screen_scenes(o):
+    have = av.scene_names(o)
+    for k, (scene, name, _) in SCR.items(): page_in(o, scene, name, f"http://127.0.0.1:{design.PORT}/screen?for={k}", have)
+def has_filter(o, source, name):
+    try: o.call("GetSourceFilter", sourceName=source, filterName=name); return True
+    except OBSError: return False
+def ndi_out(o):
+    return "ndi_filter" in safe(lambda: o.call("GetSourceFilterKindList")["sourceFilterKinds"], [])
+def screen_info():
+    """What the second screen card shows: monitors, NDI, screen links and the screen from another computer."""
+    R = conf["remote"]; st = remote.state(R); out = dict(mixer=conf["mixer"], links=[dict(room=x["room"], stage=x["stage"]) for x in st["links"]], phones=st["on"], local=dict(room=f"http://127.0.0.1:{design.PORT}/screen?for=room", stage=f"http://127.0.0.1:{design.PORT}/screen?for=stage"))
+    if conf["mixer"] == "vmix":
+        try: s = vm().state(); out.update(open=True, vmix=dict(room=bool(vmix.by(s, vmix.ROOM)), stage=bool(vmix.by(s, vmix.STAGE))))
+        except (OSError, vmix.VmixError) as e: out.update(open=False, why=str(e))
+        return out
+    try: o = OBS()
+    except (OSError, OBSError): return dict(out, open=False)
+    try:
+        sc = safe(lambda: av.scene_names(o), []); nd = ndi_out(o)
+        on = {k: has_filter(o, v[0], "NDI output") for k, v in SCR.items() if v[0] in sc} if nd else {}
+        return dict(out, open=True, monitors=[dict(i=m["monitorIndex"], name=m["monitorName"], w=m["monitorWidth"], h=m["monitorHeight"]) for m in safe(lambda: o.call("GetMonitorList")["monitors"], [])],
+            made=all(v[0] in sc for v in SCR.values()), ndi=nd, ndi_on=on, ndi_in=safe(lambda: av.has_ndi(o), False), other=OTHER[0] in sc)
+    finally: o.close()
+def screen_out(d):
+    """Send the second screens out: an OBS projector on a monitor or in a window, NDI, or vMix outputs. And bring in a screen from another computer."""
+    c = d.get("cmd"); which = d.get("which", "room")
+    if c == "vmix":
+        v = vm(); s = v.state(); name = vmix.ROOM if which == "room" else vmix.STAGE
+        i = vmix.by(s, name) or vmix.add(v, "Browser|" + vmix.link(name), name)
+        if not i: raise vmix.VmixError(f"vMix did not add the page by itself. In vMix: Add Input, Web Browser, paste the link from the vMix page and name it {name}.")
+        out = d.get("out")
+        if out == "fs2": v.call("SetOutputFullscreen2", Value="Input", Input=i["key"]); return f"{name} is on vMix Fullscreen 2. Choose the monitor in vMix: Settings, Outputs."
+        if out in ("2", "3", "4"): v.call(f"SetOutput{out}", Value="Input", Input=i["key"]); return f"{name} is on vMix Output {out}. Switch NDI on for that output in vMix: Settings, Outputs / NDI / SRT."
+        return f"{name} is in vMix"
+    if which not in SCR and c != "other": raise ValueError("Unknown screen")
+    o = OBS()
+    try:
+        if c == "scenes": screen_scenes(o); return "The screen scenes are in OBS: [Screen] Room and [Screen] Stage"
+        if c == "projector":
+            screen_scenes(o); m = int(d.get("monitor", -1))
+            o.call("OpenSourceProjector", sourceName=SCR[which][0], monitorIndex=m)
+            return ("Opened in a window. Drag it to the screen you want, then double-click it" if m < 0 else "Showing full screen on that monitor. To close it: right-click it, Close")
+        if c == "ndi":
+            if not ndi_out(o): raise ValueError("NDI is not installed in OBS. Install DistroAV (the NDI plugin) and the NDI runtime, then restart OBS.")
+            screen_scenes(o); scene, _, nd = SCR[which]
+            if d.get("on"):
+                if not has_filter(o, scene, "NDI output"): o.call("CreateSourceFilter", sourceName=scene, filterName="NDI output", filterKind="ndi_filter", filterSettings=dict(ndi_filter_ndiname=nd))
+                return f'Sent on the network by NDI as "{nd}"'
+            safe(lambda: o.call("RemoveSourceFilter", sourceName=scene, filterName="NDI output")); return "NDI stopped"
+        if c == "other":      # a screen from another computer, as a scene you can put on air
+            kind = "ndi" if d.get("kind") == "ndi" else "web"; link = str(d.get("link", "")).strip()[:500]
+            if kind == "web" and not re.match(r"https?://", link): raise ValueError("Type a link that starts with http:// or https://")
+            if kind == "web":
+                page_in(o, OTHER[0], OTHER[1], link)
+                if OTHER[2] in av.names(o): safe(lambda: item_show(o, OTHER[0], OTHER[2], False))
+                safe(lambda: item_show(o, OTHER[0], OTHER[1], True))
+            else:
+                if not av.has_ndi(o): raise ValueError("NDI is not installed in OBS. Install DistroAV and the NDI runtime, then restart OBS.")
+                if OTHER[0] not in av.scene_names(o): o.call("CreateScene", sceneName=OTHER[0])
+                if OTHER[2] not in av.names(o): av.fill(o, OTHER[0], o.call("CreateInput", sceneName=OTHER[0], inputName=OTHER[2], inputKind="ndi_source", inputSettings=dict(ndi_source_name=link, latency=1))["sceneItemId"])
+                else: o.call("SetInputSettings", inputName=OTHER[2], inputSettings=dict(ndi_source_name=link))
+                safe(lambda: item_show(o, OTHER[0], OTHER[2], True))
+                if OTHER[1] in av.names(o): safe(lambda: item_show(o, OTHER[0], OTHER[1], False))
+                if not link: return [dict(id=i["itemValue"], name=i["itemName"]) for i in o.call("GetInputPropertiesListPropertyItems", inputName=OTHER[2], propertyName="ndi_source_name")["propertyItems"] if i["itemValue"]]
+            with lock: conf["studio"]["screen"].update(other=link, other_kind=kind); save()
+            return "The scene Other Screen shows it. Put it on air like any scene."
+        raise ValueError("Unknown command")
+    finally: o.close()
 def item_show(o, scene, source, on):
     i = o.call("GetSceneItemId", sceneName=scene, sourceName=source)["sceneItemId"]
     o.call("SetSceneItemEnabled", sceneName=scene, sceneItemId=i, sceneItemEnabled=on)
@@ -746,6 +873,7 @@ def action(a, d):
             return "Sound set"
         if a == "capture":
             o.call("SetInputSettings", inputName="Capture Card", inputSettings={plat.CAMKEY: d["id"]}); item_show(o, "[Game]", "Capture Card", True); return "Capture card set"
+        if a == "window" and plat.MAC: raise OBSError("On a Mac: in OBS, add a macOS Screen Capture source to the [Game] scene and choose the game window.")
         if a == "window" and plat.WIN:
             o.call("OpenInputPropertiesDialog", inputName="Game Capture"); return "Choose the game in the OBS window. Full-screen games are picked up by themselves."
         if a == "window":
@@ -779,12 +907,13 @@ def clean(new):
         else: out[k] = v
     return out
 
-TYPES = dict(html="text/html; charset=utf-8", css="text/css", js="text/javascript", ttf="font/ttf", svg="image/svg+xml", png="image/png", jpg="image/jpeg", webp="image/webp", mp3="audio/mpeg", m4a="audio/mp4", aac="audio/aac", ogg="audio/ogg", opus="audio/ogg", flac="audio/flac", wav="audio/wav", webm="audio/webm")
+TYPES = dict(md="text/markdown; charset=utf-8", html="text/html; charset=utf-8", css="text/css", js="text/javascript", ttf="font/ttf", svg="image/svg+xml", png="image/png", jpg="image/jpeg", webp="image/webp", mp3="audio/mpeg", m4a="audio/mp4", aac="audio/aac", ogg="audio/ogg", opus="audio/ogg", flac="audio/flac", wav="audio/wav", webm="audio/webm")
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     def log_message(self, *a): pass
     def ok_host(self): return self.headers.get("Host", "") in (f"127.0.0.1:{design.PORT}", f"localhost:{design.PORT}")
     def far(self): return getattr(self.server, "remote", False)
+    viewer = False      # a screen that may only look
     def gate(self):
         """True when this request may go on. On this computer: only our own address. From the network: only devices you connected."""
         if not self.far():
@@ -815,7 +944,13 @@ class H(BaseHTTPRequestHandler):
             try: t = remote.pair(R, ua, code=code)
             except ValueError as e: return no(429, {"error": str(e)})
             return no(200, {"ok": "Connected"}, extra=welcome(t)) if t else no(401, {"error": "That code is not right. Look at the streaming PC again."})
-        if not dev: return no(401, remote.PAGE, html) if get and p in ("/", "/dock", "/panel", "/studio", "/vmix") else no(401, {"error": "This device is not connected. Scan the code on the streaming PC."})
+        if get and p.startswith("/s/"):      # a screen link: this device may show the second screens, and press nothing
+            a = (unquote(p[3:]).split("/") + [""])[:2]
+            if not remote.viewer(R, key=a[0]): return no(401, remote.PAGE, html)
+            return no(302, b"", extra=[("Location", "/screen?for=" + ("stage" if a[1] == "stage" else "room")), ("Set-Cookie", f"{remote.VIEW}={a[0]}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")])
+        if not dev and get and remote.viewer(R, self.headers.get("Cookie")) and (p in ("/screen", "/api/events", "/base.css", "/common.js") or p.startswith(("/media/", "/pic/", "/myfonts/", "/fonts/"))):
+            self.viewer = True; return True
+        if not dev: return no(401, remote.PAGE, html) if get and p in ("/", "/dock", "/panel", "/studio", "/vmix", "/screen") else no(401, {"error": "This device is not connected. Scan the code on the streaming PC."})
         if p.startswith("/api/remote") or p == "/api/update" and not get: return no(403, {"error": "Do this on the streaming PC itself"})
         if get and p == "/": return no(302, b"", extra=[("Location", "/dock")])
         return True
@@ -832,9 +967,10 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/settings": return self.send(200, {**{k: v for k, v in conf.items() if k not in ("youtube_key", "remote")}, "churches": churches.every(), "has_youtube_key": bool(conf.get("youtube_key"))})
         if p == "/api/listen": return self.send(200, hear.state())
         if p == "/api/remote": return self.send(200, remote.state(conf["remote"]))
+        if p == "/api/screen/out": return self.send(200, screen_info())
         if p == "/api/health": return self.send(200, check_health(False))
         if p == "/api/status":
-            r = dict(obs_status()); r.setdefault("cameras", cameras() if not plat.WIN else []); return self.send(200, r)
+            r = dict(obs_status()); r.setdefault("cameras", cameras() if not plat.ASK else []); return self.send(200, r)
         if p == "/api/update": return self.send(200, update.check())
         if p == "/api/fonts": return self.send(200, dict(mine=my_fonts(), pc=pc_fonts()))
         if p.startswith("/myfonts/"):
@@ -855,7 +991,7 @@ class H(BaseHTTPRequestHandler):
             except ValueError as e: return self.send(200, dict(songs=[], error=str(e)))
         if p == "/api/vmix":
             r = obs_status() if conf["mixer"] == "vmix" else vmix_status()
-            return self.send(200, dict(r, setup=VSET, conf=conf["vmix"], mixer=conf["mixer"], links=[dict(key=k, name=vmix.title(k), page=vmix.page(k), link=vmix.link(k), cams=sorted(x[1])) for k, x in vmix.SCENES.items()], gfx=dict(name=vmix.GFX, link=vmix.link(vmix.GFX)), music=dict(name=vmix.MUSIC, link=vmix.link(vmix.MUSIC))))
+            return self.send(200, dict(r, setup=VSET, conf=conf["vmix"], mixer=conf["mixer"], links=[dict(key=k, name=vmix.title(k), page=vmix.page(k), link=vmix.link(k), cams=sorted(x[1])) for k, x in vmix.SCENES.items()], gfx=dict(name=vmix.GFX, link=vmix.link(vmix.GFX)), music=dict(name=vmix.MUSIC, link=vmix.link(vmix.MUSIC)), screens=[dict(name=n, link=vmix.link(n)) for n in (vmix.ROOM, vmix.STAGE)]))
         if p in ("/data/live.csv", "/data/live.xml", "/data/live.json"):
             row = feed()
             if p.endswith("json"): return self.send(200, [row])
@@ -885,7 +1021,7 @@ class H(BaseHTTPRequestHandler):
             if u and p.endswith("chat"): u = chat_link(u)
             if not u and p.endswith("chat"): u = "/chat.html?" + urlparse(self.path).query
             return self.send(302, b"", extra=[("Location", u)]) if u else self.send(200, b"<!DOCTYPE html><title>No widget</title>", "text/html")
-        name = {"/": "panel.html", "/panel": "panel.html", "/studio": "studio.html", "/dock": "dock.html", "/vmix": "vmix.html"}.get(p, p.lstrip("/"))
+        name = {"/": "panel.html", "/panel": "panel.html", "/studio": "studio.html", "/dock": "dock.html", "/vmix": "vmix.html", "/screen": "screen.html", "/help": "help.html"}.get(p, p.lstrip("/"))
         f = os.path.realpath(os.path.join(WEB, name))
         if not f.startswith(os.path.realpath(WEB) + os.sep) or not os.path.isfile(f): return self.send(404, {"error": "not found"})
         self.send(200, open(f, "rb").read(), TYPES.get(f.rsplit(".", 1)[-1], "application/octet-stream"))
@@ -924,7 +1060,7 @@ class H(BaseHTTPRequestHandler):
             b = text.encode(); n = len(b)
             h = bytes([128 | op, n]) if n < 126 else bytes([128 | op, 126]) + struct.pack(">H", n) if n < 65536 else bytes([128 | op, 127]) + struct.pack(">Q", n)
             self.wfile.write(h + b); self.wfile.flush()
-        q = queue.Queue(); topics = set(parse_qs(urlparse(self.path).query).get("also", [""])[0].split(",")); me = (q, topics)
+        q = queue.Queue(); topics = set() if self.viewer else set(parse_qs(urlparse(self.path).query).get("also", [""])[0].split(",")); me = (q, topics)
         with lock: clients.append(me)
         if "heard" in topics: q.put(hear.state())
         if "music" in topics: q.put(dict(type="music", music=conf["music"], files=av.songs()))
@@ -935,7 +1071,7 @@ class H(BaseHTTPRequestHandler):
                 while True:
                     try: ev = q.get(timeout=20)
                     except queue.Empty: ev = None
-                    if self.far() and not remote.who(conf["remote"], self.headers.get("Cookie")): raise OSError("removed")
+                    if self.far() and not (remote.viewer(conf["remote"], self.headers.get("Cookie")) if self.viewer else remote.who(conf["remote"], self.headers.get("Cookie"))): raise OSError("removed")
                     if ev: break
                     frame("", 9)
         except OSError: pass
@@ -1014,8 +1150,8 @@ class H(BaseHTTPRequestHandler):
                 if d.get("file") and d["file"] != conf["music"]["file"]: conf["music"]["file"] = str(d["file"]); save()
                 push(dict(type="playing", now=playing), "music"); return self.send(200, {"ok": "ok"})
             if p == "/api/listen":
-                c = d.get("cmd"); r = hear.install() if c == "install" else hear.stop() if c == "stop" else hear.start(listen_device()) if c == "start" else show_heard(hear.pick(d["id"])) if c == "show" else \
-                    step_verse(1 if d.get("by", 1) > 0 else -1) if c == "step" else show_verse(d.get("verse") or {}, d.get("v")) if c == "verse" else None
+                c = d.get("cmd"); r = hear.install() if c == "install" else hear.stop() if c == "stop" else hear.start(listen_device()) if c == "start" else show_heard(hear.pick(d["id"]), d.get("to")) if c == "show" else \
+                    step_verse(1 if d.get("by", 1) > 0 else -1, d.get("to")) if c == "step" else show_verse(d.get("verse") or {}, d.get("v"), d.get("to")) if c == "verse" else None
                 if c == "forget": hear.reset(); hear.tell(); r = "Cleared"
                 return self.send(200, {"ok": r or "Done"})
             if p == "/api/song/add":
@@ -1023,7 +1159,7 @@ class H(BaseHTTPRequestHandler):
                 t = (str(d.get("title", "")).strip() or x.split("\n")[0])[:160]
                 if not t or not x: raise ValueError("That song has no words")
                 r = add_lyrics(t, x, d.get("at") if isinstance(d.get("at"), int) else None, bool(d.get("replace")), bool(d.get("show")))
-                if d.get("show"): studio(dict(cmd="show", el="lyrics"))
+                if d.get("show"): screen(dict(cmd="show", el="lyrics")) if d.get("to") == "screen" else studio(dict(cmd="show", el="lyrics"))
                 return self.send(200, r)
             if p == "/api/song/remove":
                 with lock:
@@ -1039,7 +1175,7 @@ class H(BaseHTTPRequestHandler):
                 with lock:
                     L = conf["studio"]["own"]; c = d.get("cmd"); f = None
                     if c in ("save", "show"):
-                        x = d.get("verse") or {}; x = dict(ref=str(x.get("ref", "")).strip()[:80], text=re.sub(r"\s+", " ", str(x.get("text", ""))).strip()[:2000], version=str(x.get("version", "")).strip()[:30])
+                        x = d.get("verse") or {}; x = dict(ref=str(x.get("ref", "")).strip()[:80], text=re.sub(r"\n\s*\n\s*", "\n\n", re.sub(r"[ \t\r\f\v]+", " ", str(x.get("text", "")))).strip()[:4000], version=str(x.get("version", "")).strip()[:30])
                         if not x["text"]: raise ValueError("Type the words first")
                         x["ref"] = scripture.tidy(x["ref"])
                         f = ears.own_item(x, -1)
@@ -1050,9 +1186,11 @@ class H(BaseHTTPRequestHandler):
                             save()
                     elif c == "remove" and 0 <= int(d["i"]) < len(L) and L[int(d["i"])]["text"] == d.get("text"): L.pop(int(d["i"])); save()
                     else: raise ValueError("Unknown command")
-                if c == "show": return self.send(200, {"ok": show_heard(f)})
+                if c == "show": return self.send(200, {"ok": show_heard(f, d.get("to"))})
                 tell(); return self.send(200, {"ok": "Saved" if c == "save" else "Removed"})
             if p == "/api/church": return self.send(200, {"ok": church(d)})
+            if p == "/api/screen": return self.send(200, {"ok": screen(d)})
+            if p == "/api/screen/out": r = screen_out(d); STAT["at"] = 0; return self.send(200, {"ok": r})
             if p == "/api/vmix": r = vmix_do(d); STAT["at"] = 0; return self.send(200, {"ok": r})
             if p == "/api/pictures/remove":
                 f = os.path.join(LIB, os.path.basename(str(d.get("name", ""))))

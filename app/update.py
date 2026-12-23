@@ -66,6 +66,7 @@ def apply():
 def restart():
     """Start a fresh copy of the server, then stop this one. The new copy waits for the port."""
     if os.environ.get("INVOCATION_ID"): os._exit(75)      # Linux background service: systemd starts it again (Restart=on-failure)
+    if os.environ.get("XPC_SERVICE_NAME") == "com.naijastream.server": os._exit(75)      # Mac background service: launchd starts it again
     py = sys.executable
     if os.name == "nt":
         w = os.path.join(os.path.dirname(py), "pythonw.exe")

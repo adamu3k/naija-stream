@@ -3,6 +3,7 @@ Only functions in vMix's Shortcut Function Reference are used. AddInput with "Br
 import os, subprocess, time, urllib.error, urllib.parse, urllib.request, xml.etree.ElementTree as ET
 import design
 GFX, MUSIC = "Naija Graphics", "Naija Music"; U = f"http://127.0.0.1:{design.PORT}"
+ROOM, STAGE = "Naija Room Screen", "Naija Stage Screen"      # the second screens: Bible and songs only, and the preacher's screen
 MAIN = ("starting", "c_welcome", "c_live", "c_lyrics", "c_sermon", "c_versecam", "c_verse", "c_giving", "c_announce", "brb", "ending")      # the scenes ticked at first
 class VmixError(Exception): pass
 
@@ -29,7 +30,7 @@ class Vmix:
 
 SCENES = {k: (name, parts) for name, k, parts, _ in design.CHURCH}
 title = lambda k: "Naija " + SCENES[k][0]
-def link(k): return f"{U}/gfx.html?game=church&mix=1" if k == GFX else f"{U}/music.html" if k == MUSIC else f"{U}/overlay.html?scene={k}&game=church"
+def link(k): return f"{U}/gfx.html?game=church&mix=1" if k == GFX else f"{U}/music.html" if k == MUSIC else f"{U}/screen?for=room" if k == ROOM else f"{U}/screen?for=stage" if k == STAGE else f"{U}/overlay.html?scene={k}&game=church"
 def page(k): return title(k) + " page" if SCENES[k][1] else title(k)
 def by(s, name): return next((i for i in s["inputs"] if i["title"] == name), None)
 def ours(i): return i["title"].startswith("Naija ")
@@ -86,7 +87,7 @@ def show(v, name, fade=True):
 def status(v, c):
     """The same facts the pages show for OBS, taken from vMix."""
     s = v.state(); on = next((i for i in s["inputs"] if i["n"] == s["active"]), None); mic = next((i for i in s["inputs"] if i["key"] == c["cams"].get("mic")), None)
-    scenes = [i["title"] for i in s["inputs"] if not i["title"].endswith(" page") and i["title"] not in (GFX, MUSIC)]
+    scenes = [i["title"] for i in s["inputs"] if not i["title"].endswith(" page") and i["title"] not in (GFX, MUSIC, ROOM, STAGE)]
     return dict(open=True, mixer="vmix", collection="Church Service", collections=["Church Service"], profile="vMix " + s["version"], profiles=[], live=s["live"], timecode="", recording=s["recording"], replay=False, scene=on["title"] if on else "", vertical_live=False,
         platforms=[dict(name="Set in vMix, next to Stream", ready=True, main=True)], scenes=scenes, cameras=[], camera="", camera2=None, capture=None, window=False, sound={}, net=dict(cams={}, address="", ndi=False), mic_muted=mic["muted"] if mic else None, fps=0, cpu=0, dropped=0, lag=0, vmix=s)
 

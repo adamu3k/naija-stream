@@ -1,0 +1,89 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Second screen</title><link rel="stylesheet" href="/base.css">
+<style>
+/* The second screens. Room: only the Bible and songs, for a projector or a TV in the church. Stage: for the preacher and the people on the stage, with the time. */
+body{--z:1;background:#000;color:#fff;cursor:default}body.idle{cursor:none}
+#bg{position:fixed;inset:0;transition:opacity .4s}.bg-dark #bg{background:radial-gradient(ellipse at 50% 38%,var(--ink2),var(--ink) 75%)}.bg-black #bg{background:#000}.bg-green #bg{background:#00B140}.bg-clear #bg{display:none}
+.bg-picture #bg{background:center/cover no-repeat var(--pic,none),#000}.bg-picture #bg::after{content:"";position:absolute;inset:0;background:#0009}
+.bg-clear{background:transparent}
+#box{position:fixed;inset:6vh 6vw;display:grid;place-items:center;text-align:center;overflow:hidden}#box .in{display:grid;gap:3.2vh;width:100%;justify-items:center}
+#box.out{animation:out .25s ease-in both}#box .in>*{animation:in .45s ease-out both}@keyframes in{from{opacity:0;transform:translateY(2vh)}}@keyframes out{to{opacity:0}}
+.still #box .in>*{animation:none}
+.ref{font-family:var(--hf,Urbanist),NotoSans,sans-serif;font-weight:800;color:var(--accent);font-size:calc(5vh*var(--z));letter-spacing:.01em}
+.ref small{color:var(--soft);font-weight:600;margin-left:.6em;font-size:.7em}
+.txt{font-family:var(--tf,Newsreader),NotoSans,serif;font-weight:500;line-height:1.28;white-space:pre-line;text-wrap:pretty;text-shadow:0 .3vh 1.2vh #000a}
+.lyr{font-family:var(--tf,Urbanist),NotoSans,sans-serif;font-weight:700;line-height:1.3;white-space:pre-line;text-shadow:0 .3vh 1.2vh #000a}.caps .lyr{text-transform:uppercase;font-weight:800}
+.word{font-family:var(--hf,Urbanist),NotoSans,sans-serif;font-weight:800;line-height:1;letter-spacing:-.02em}
+.pts{display:grid;gap:2vh;text-align:left;justify-self:center}.pts div{font-family:var(--tf,Urbanist),NotoSans,sans-serif;font-weight:600}.pts div::before{content:"";display:inline-block;width:.45em;height:.45em;border-radius:50%;background:var(--accent);margin-right:.6em;vertical-align:.12em}
+.by{color:var(--accent);font-weight:700;font-size:calc(4vh*var(--z))}
+.when{color:var(--a2);font-weight:700;font-size:calc(4.4vh*var(--z))}
+body.black #box,body.black #clk{opacity:0}body.black #bg{opacity:0}
+/* the clock */
+#clk{position:fixed;font-family:Urbanist,NotoSans,sans-serif;font-weight:800;font-variant-numeric:tabular-nums;font-size:calc(5.4vh*var(--cz));line-height:1;padding:1.2vh 1.8vh;border-radius:1.4vh;background:#000a;color:#fff;z-index:3;transition:opacity .4s}#clk[hidden]{display:none}
+#clk.tl{left:2.4vh;top:2.4vh}#clk.tr{right:2.4vh;top:2.4vh}#clk.bl{left:2.4vh;bottom:2.4vh}#clk.br{right:2.4vh;bottom:2.4vh}#clk.top{left:50%;top:2.4vh;transform:translateX(-50%)}
+#clk.mark{inset:0;display:grid;place-items:center;background:none;font-size:calc(34vh*var(--cz));opacity:.09;z-index:0;padding:0}
+/* the stage screen */
+.stage #box{inset:16vh 4vw 15vh}.stage #box .in{gap:2.4vh}.stage .txt,.stage .lyr{text-shadow:none}
+.stage #top{position:fixed;left:0;right:0;top:0;height:13vh;display:flex;align-items:center;gap:3vw;padding:0 3vw;background:#111;border-bottom:.4vh solid #222;z-index:2}
+#top .now{flex:1;min-width:0;color:#9aa;font:600 2.8vh Urbanist,NotoSans,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#top .now b{color:#fff}
+#tmr{font:800 calc(8vh*var(--cz)) Urbanist,NotoSans,sans-serif;font-variant-numeric:tabular-nums;color:#3DDC84}#tmr.low{color:#FFC233}#tmr.over{color:#FF4D4D;animation:blink 1s steps(2) infinite}#tmr[hidden]{display:none}@keyframes blink{50%{opacity:.35}}
+#tmr small{font-size:.32em;color:#9aa;margin-right:.5em;font-weight:700;vertical-align:.6em}
+.stage #clk.top{position:static;transform:none;background:none;font-size:calc(9vh*var(--cz));padding:0;order:-1}
+#next{position:fixed;left:4vw;right:4vw;bottom:2vh;height:11vh;display:flex;align-items:center;gap:2vw;color:#8b95a7;font:600 3.4vh/1.25 Urbanist,NotoSans,sans-serif;border-top:.3vh solid #222;overflow:hidden}#next b{color:#FFC233;font-size:2.4vh;letter-spacing:.08em;flex:none}#next span{white-space:pre-line;overflow:hidden;max-height:100%}#next[hidden]{display:none}
+#msg{position:fixed;left:3vw;right:3vw;bottom:15vh;z-index:4;background:#C81E1E;color:#fff;font:800 calc(5.4vh*var(--z)) Urbanist,NotoSans,sans-serif;text-align:center;padding:2vh 3vw;border-radius:1.6vh;box-shadow:0 0 0 .5vh #fff3;animation:pulse 1.6s ease-in-out infinite}#msg[hidden]{display:none}@keyframes pulse{50%{box-shadow:0 0 0 1.4vh #fff0}}
+.empty{color:#556;font:600 3vh Urbanist,NotoSans,sans-serif}
+/* buttons, only in a normal browser window */
+#ui{position:fixed;left:50%;bottom:2vh;transform:translateX(-50%);display:flex;gap:10px;z-index:9;background:#000c;padding:10px;border-radius:12px;transition:opacity .3s}body.idle #ui,body.obs #ui{opacity:0;pointer-events:none}
+#ui button,#ui select{font:700 16px Urbanist,NotoSans,sans-serif;padding:10px 16px;border-radius:8px;border:0;background:#2a3060;color:#fff;cursor:pointer}#ui button:hover{background:#3a4290}#ui [hidden]{display:none}
+</style>
+<body><div id="bg"></div><div id="clk" hidden></div><div id="box"></div><div id="msg" hidden role="alert"></div>
+<div id="ui"><button id="fs">Full screen</button><select id="scr" hidden aria-label="Which screen"></select><button id="fs2" hidden>Full screen there</button><button id="sw"></button></div>
+<script src="/common.js"></script><script>
+const STAGE=Q.get('for')==='stage',$=i=>document.getElementById(i),box=$('box'),KINDS=['verse','lyrics','notes','quote','announce','card'];
+document.body.classList.toggle('stage',STAGE);if(window.obsstudio)document.body.classList.add('obs');document.title=STAGE?'Stage screen':'Room screen';
+let off=0,key='',T=null;
+// What the screens show: something sent to them only, or else what is on the stream now.
+function current(){const L=S.live.screen||{},sc=S.studio.screen||{};if(L.item)return L.item;if(!sc.follow)return null;
+  for(const k of KINDS)if(S.live.on[k]&&(STAGE||sc[k]))return{el:k,data:S.live.on[k]};return null}
+const fit=(fits,set,from,min)=>{let s=from;set(s);while(s>min&&!fits()){s*=.94;set(s)}};
+const vh=n=>n*innerHeight/100;
+function draw(){const it=current(),sc=S.studio.screen||{},z=TS(STAGE?'stage':'screen'),k=JSON.stringify([it,z,sc.ref,sc.caps,STAGE,S.studio.text,innerWidth,innerHeight]);
+  document.documentElement.style.setProperty('--z',z);document.body.classList.toggle('caps',!!sc.caps);if(k===key)return;key=k;box.replaceChildren();const w=el('div','in');box.append(w);
+  if(!it){if(STAGE)w.append(el('div','empty','Nothing on the screen now'));nextUp(null);return}
+  const d=it.data||{},fits=()=>w.offsetHeight<=box.clientHeight+2&&w.scrollWidth<=w.clientWidth+2;
+  if(it.el==='verse'){const r=el('div','ref',d.ref||'');if(d.version){const s=el('small','',d.version);r.append(s)}const p=el('div','txt',d.text||'');
+    if(sc.ref==='bottom')w.append(p,r);else if(sc.ref==='off'&&!STAGE)w.append(p);else w.append(r,p);
+    const f=localFont(d.text||'');if(f)p.style.fontFamily=f;fit(fits,s=>p.style.fontSize=s+'px',vh(STAGE?9:8.4)*z,vh(2.4))}
+  else if(it.el==='lyrics'){const p=el('div','lyr',d.text||'');w.append(p);const f=localFont(d.text||'');if(f)p.style.fontFamily=f;fit(fits,s=>p.style.fontSize=s+'px',vh(STAGE?9:9.6)*z,vh(2.4))}
+  else if(it.el==='notes'){const h=el('div','ref',d.title||''),l=el('div','pts');(d.lines||'').split('\n').filter(x=>x.trim()).slice(0,8).forEach(x=>l.append(el('div','',x)));w.append(h,l);fit(fits,s=>l.style.fontSize=s+'px',vh(6.4)*z,vh(2.2))}
+  else if(it.el==='quote'){const p=el('div','txt','\u201C'+(d.text||'')+'\u201D');w.append(p);if(d.by)w.append(el('div','by',d.by));fit(fits,s=>p.style.fontSize=s+'px',vh(7.4)*z,vh(2.4))}
+  else if(it.el==='announce'){const h=el('div','word',d.title||'');w.append(h);if(d.when)w.append(el('div','when',d.when));if(d.text){const p=el('div','txt',d.text);p.style.fontSize=vh(4.4)*z+'px';w.append(p)}fit(fits,s=>h.style.fontSize=s+'px',vh(11)*z,vh(3))}
+  else if(it.el==='card'){const wd=el('div','word',d.word||'');w.append(wd);if(d.band)w.append(el('div','by',d.band));fit(fits,s=>wd.style.fontSize=s+'px',vh(18)*z,vh(4))}
+  nextUp(it)}
+// Stage: the next slide of the song, so the worship leader sees what comes.
+function nextUp(it){if(!STAGE)return;const n=$('next'),sc=S.studio.screen||{};let t='';
+  if(it?.el==='lyrics'&&!it.data?.quick&&sc.next!==false){const g=S.studio.song||{},s=slidesOf(S.studio.songs?.[g.i]?.text);t=s[(g.slide||0)+1]||''}
+  n.hidden=!t;n.lastChild.textContent=t;
+  const now=$('top').querySelector('.now');now.replaceChildren();if(it){const d=it.data||{},w={verse:d.ref,lyrics:S.studio.songs?.[S.studio.song?.i]?.title,notes:d.title,quote:'Quote',announce:d.title,card:d.word}[it.el]||'';now.append(S.live.screen?.item?'On the screen only: ':'On the stream: ',el('b','',d.quick?'Typed words':w||''))}}
+// The time of the streaming PC, so every screen shows the same time.
+const two=n=>String(n).padStart(2,'0');
+function clock(){if(!S)return;const sc=S.studio.screen||{},pos=STAGE?(sc.stage_clock||'top'):(sc.clock||'off'),c=$('clk'),d=new Date(Date.now()+off);
+  c.hidden=pos==='off';c.className=pos;document.documentElement.style.setProperty('--cz',TS('clock'));
+  if(!c.hidden){let h=d.getHours();const ap=sc.h24?'':h<12?' AM':' PM';if(!sc.h24)h=h%12||12;c.textContent=`${sc.h24?two(h):h}:${two(d.getMinutes())}${sc.secs?':'+two(d.getSeconds()):''}${ap}`}
+  if(!STAGE)return;const t=S.live.screen?.timer||{},m=$('tmr'),left=Math.round(t.run?t.end-(Date.now()+off)/1000:t.left),full=(sc.mins||30)*60;
+  m.hidden=!t.run&&Math.round(t.left)===full;const a=Math.abs(left);m.replaceChildren(el('small','',left<0?'OVER':t.run?'LEFT':'PAUSED'),(a>=3600?`${Math.floor(a/3600)}:${two(Math.floor(a/60)%60)}`:Math.floor(a/60))+':'+two(a%60));
+  m.className=left<0?'over':left<=300?'low':''}
+if(STAGE){const top=el('div');top.id='top';const now=el('div','now'),tm=el('div');tm.id='tmr';tm.hidden=true;top.append(now,tm);document.body.append(top);top.prepend($('clk'));
+  const n=el('div');n.id='next';n.hidden=true;n.append(el('b','','NEXT'),el('span'));document.body.append(n)}
+onState(s=>{off=s.now?s.now*1000-Date.now():0;theme('church');const sc=s.studio.screen||{},bg=STAGE?'black':sc.bg||'dark';
+  document.body.className=document.body.className.replace(/\bbg-\w+/g,'').trim()+' bg-'+bg;if(bg==='picture')document.documentElement.style.setProperty('--pic',s.media.bg?`url("${s.media.bg}")`:'none');
+  document.body.classList.toggle('black',!STAGE&&!!s.live.screen?.black);const m=$('msg'),t=STAGE?s.live.screen?.msg||'':'';m.hidden=!t;m.textContent=t;
+  const tf=s.studio.text?.font,hf=s.studio.text?.head,r=document.documentElement.style;tf?r.setProperty('--tf',`"${tf}"`):r.removeProperty('--tf');hf?r.setProperty('--hf',`"${hf}"`):r.removeProperty('--hf');
+  draw();clock()});
+setInterval(clock,250);addEventListener('resize',()=>S&&draw());
+// In a normal browser: full screen, also on another screen (Chrome and Edge ask once), and switch between the room and stage screens.
+let idle;const wake=()=>{document.body.classList.remove('idle');clearTimeout(idle);idle=setTimeout(()=>document.body.classList.add('idle'),3000)};addEventListener('mousemove',wake);addEventListener('touchstart',wake);wake();
+$('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{});
+$('sw').textContent=STAGE?'Room screen':'Stage screen';$('sw').onclick=()=>{location.search='?for='+(STAGE?'room':'stage')};
+let screens=[];if('getScreenDetails' in window){$('fs2').hidden=false;$('fs2').textContent='Full screen on another screen';$('fs2').onclick=async()=>{try{if(!screens.length){const d=await getScreenDetails();screens=d.screens;const s=$('scr');s.replaceChildren(...screens.map((x,i)=>new Option(`${x.label||'Screen '+(i+1)}${x.isPrimary?' (main)':''} ${x.width}x${x.height}`,i)));s.value=screens.findIndex(x=>!x.isPrimary)>=0?screens.findIndex(x=>!x.isPrimary):0;s.hidden=false;$('fs2').textContent='Full screen there';return}
+  await document.documentElement.requestFullscreen({screen:screens[+$('scr').value]})}catch(e){$('fs2').textContent='Not allowed by the browser'}}}
+</script></html>
