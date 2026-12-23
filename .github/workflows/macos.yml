@@ -1,0 +1,37 @@
+name: Mac installer
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install OBS Studio
+        run: brew install --cask obs
+      - name: Check the code
+        run: |
+          python3 -X utf8 tests/test_heard.py
+          python3 -X utf8 tests/test_screen.py
+      - name: Run the Mac installer without questions
+        run: ./install-mac.sh --yes
+      - name: Check the installed copy
+        run: |
+          test -f "$HOME/Library/Application Support/obs-studio/basic/scenes/Church_Service.json"
+          for _ in $(seq 1 40); do curl -sf http://127.0.0.1:7788/base.css >/dev/null && break; sleep .5; done
+          for p in /panel /dock /studio /screen /help /api/settings; do curl -sf -o /dev/null "http://127.0.0.1:7788$p" || { echo "page $p failed"; tail -n 40 "$HOME/Streaming/server.log"; exit 1; }; done
+          echo "Mac install works"
+      - name: Make the Mac zip
+        run: git archive --format=zip --prefix=naija-stream/ -o Naija-Stream-Mac.zip HEAD
+      - name: Add the zip to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 60); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$GITHUB_REF_NAME" Naija-Stream-Mac.zip --clobber
